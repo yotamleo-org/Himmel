@@ -43,6 +43,7 @@ import { keptStatus } from "./status-kept";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStartCauses } from "./start-causes";
 import { readStart } from "./status-start";
+import { readFollow } from "./status-follow";
 import type { StatusModel } from "./status-types";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
@@ -124,6 +125,8 @@ const STATIC: Record<string, [string, string]> = {
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-chart.js": ["status-chart.js", "application/javascript; charset=utf-8"],
+  "/status-follow.js": ["status-follow.js", "application/javascript; charset=utf-8"],
   "/status-gates.js": ["status-gates.js", "application/javascript; charset=utf-8"],
   "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
@@ -138,6 +141,14 @@ const STATIC: Record<string, [string, string]> = {
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
   "/logos.js": ["logos.js", "application/javascript; charset=utf-8"],
   "/settings.js": ["settings.js", "application/javascript; charset=utf-8"],
+  "/settings-page.js": ["settings-page.js", "application/javascript; charset=utf-8"],
+  "/settings-faces.js": ["settings-faces.js", "application/javascript; charset=utf-8"],
+  "/settings-find.js": ["settings-find.js", "application/javascript; charset=utf-8"],
+  "/settings-seek.js": ["settings-seek.js", "application/javascript; charset=utf-8"],
+  "/basecoat.css": ["basecoat.css", "text/css; charset=utf-8"],
+  "/basecoat-core.min.js": ["basecoat-core.min.js", "application/javascript; charset=utf-8"],
+  "/basecoat-select.min.js": ["basecoat-select.min.js", "application/javascript; charset=utf-8"],
+  "/check.svg": ["check.svg", "image/svg+xml"],
   "/setup.css": ["setup.css", "text/css; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
@@ -581,7 +592,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const settingsChild = (argv: string[], cwd: string, lock?: Lock) => runChild(argv, { cwd, env: stationEnv, timeoutMs: opts.actionTimeoutMs ?? SETTINGS_TIMEOUT_MS, onSpawn: lock?.setGroup });
   const settingsRows = async (cwd: string) => rowsOf(await settingsChild(["node", himmelctl, "config", "list", "--json"], cwd));
   async function settingsHistory(): Promise<Response> {
-    try { return json(redactOut({ rows: historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot)) })); }
+    try {
+      const { list } = projectsNow(), real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+      const nameOf = (folder?: string) => folder && (list.find((p) => p.path === folder || real(p.path) === folder)?.name ?? basename(folder));
+      const rows = historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot));
+      return json(redactOut({ rows: rows.map((r) => ({ ...r, projectName: nameOf(r.project) })) }));
+    }
     catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
   const settingsGet = (path: string, project: string | null, session: boolean) => (path === "/api/settings/history" ? settingsHistory() : settingsRoute(project, null, session));
@@ -993,6 +1009,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "follow") return json(redactOut(readFollow(env, url.searchParams.get("pr") ?? "")));
       if (part === "start") return json(redactOut(await readStart(env, projectsNow(), await status.read(), (s) => noPaths(String(redactOut(s))))));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
