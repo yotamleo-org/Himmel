@@ -122,7 +122,7 @@ out="$(cd "$d" && node --max-old-space-size=256 --test a.test.mjs)"
 exec node --import tsx --test a.test.ts
 timeout -k 5 60 node --test a.test.mjs
 cd "$(dirname "$0")" && node --test "$f"
-HOME="$(mktemp -d)" command node --test a.test.mjs
+HOME="$(fresh home)" command node --test a.test.mjs
 env -u CI HOME="$t" node --test a.test.mjs
 case "$tool" in node) node --test a.test.mjs ;; esac
 "$BUN_BIN" test a.test.ts
