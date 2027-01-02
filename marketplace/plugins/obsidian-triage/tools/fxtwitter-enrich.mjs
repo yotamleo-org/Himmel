@@ -18,7 +18,9 @@
  * a quote recorded only the QUOTED author's words.
  *
  * G-3 invariant: existing body sections must be byte-identical post-write.
- * Only "## Crawled content" may be added (articles + quote-context).
+ * Only sections may be added: "## Crawled content" (article, quoted posts with
+ * their threads), "## Thread", "## In reply to", "## Linked posts",
+ * "## Author's comments" and "## Best comments".
  * Frontmatter mutation is whitelisted to the keys listed in FM_KEYS below.
  * YAML parse-validate post-write; revert to baseline on parse failure.
  * Scoped exception: the backfill re-triage reset (body-fill on an
@@ -286,6 +288,32 @@ function fxtUrlFor(canonical) {
   const m = canonical.match(/^https:\/\/x\.com(\/[^/]+\/status\/\d+)/);
   if (!m) return null;
   return `${FXT_BASE}${m[1]}`;
+}
+
+/**
+ * Read the answers below a post (/2/conversation/<id>, keyless). Returns
+ * { ok, replies, error }; replies come most liked first, the author's too.
+ */
+async function fetchFxtReplies(id) {
+  const inTest = process.env.FXT_FIXTURE || process.env.FXT_FIXTURE_DIR || process.env.FXT_THREAD_FIXTURE || process.env.FXT_THREAD_FIXTURE_DIR;
+  const dir = process.env.FXT_CONVERSATION_FIXTURE_DIR;
+  try {
+    let data;
+    if (dir || inTest) {
+      data = JSON.parse(readFileSync(join(dir || "", `${id}.json`), "utf-8"));
+    } else {
+      const r = await fetch(`${FXT_BASE}/2/conversation/${id}`, {
+        headers: { Accept: "application/json", "User-Agent": "fxtwitter-enrich/1.0" },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!r.ok) return { ok: false, error: `http_${r.status}` };
+      data = await r.json();
+    }
+    if (data.code !== 200) return { ok: false, error: `api_${data.code}` };
+    return { ok: true, replies: Array.isArray(data.replies) ? data.replies : [] };
+  } catch (e) {
+    return { ok: false, error: `fetch_err: ${(e.message || String(e)).slice(0, 80)}` };
+  }
 }
 
 function fxtThreadUrlFor(canonical) {
@@ -781,6 +809,115 @@ export async function followChain(tweet, canon, st, { thread, links = true, pare
   return { sections, markers, requests: st.budget.requests, truncated: st.budget.truncated };
 }
 
+export const COMMENTS_MAX_OTHERS = 15;
+export const COMMENTS_MAX_BYTES = 30 * 1024;
+const COMMENTS_SECTION_RE = /\n## (?:Author's|Best) comments\n<!-- fxtwitter comments -->/;
+
+const handleOf = (p) => String(p?.author?.screen_name || "").replace(/\W/g, "") || "unknown";
+const sameHandle = (a, b) => a.toLowerCase() === b.toLowerCase();
+const postUrl = (p) => `https://x.com/${handleOf(p)}/status/${String(p?.id || "").replace(/\D/g, "")}`;
+const reasonOf = (error) => String(error).replace(/[^\w .:-]/g, "").slice(0, 40);
+
+function renderComment(p, role = "") {
+  return `**@${handleOf(p)}**${role && ` (${role})`} ${postUrl(p)}\n\n${toBlockquote(renderQuoteBody(p))}`;
+}
+
+/**
+ * The comments below a post as up to two sections. Pure. The author's own
+ * (without the thread, which has its section) each follow the comment they
+ * answer; then the most liked of the others. A last line says how many of all
+ * comments stand here.
+ */
+export function renderComments(replies, { author, clippedId, threadIds = new Set(), total = 0 }) {
+  const said = (p) => p?.id && (p.media?.all?.length || String(p.text || "").replace(/@\w+/g, "").trim());
+  const byId = new Map(replies.filter(said).map((p) => [String(p.id), p]));
+  const shown = new Set([String(clippedId), ...threadIds]);
+  let left = COMMENTS_MAX_BYTES;
+  let count = 0;
+  const take = (lines, block, posts) => {
+    const size = Buffer.byteLength(block) + 2;
+    if (size > left) return;
+    left -= size;
+    count += posts.length;
+    for (const p of posts) shown.add(String(p.id));
+    lines.push("", block);
+  };
+  const own = [];
+  const others = [];
+  const all = [...byId.values()];
+  for (const p of all.filter((p) => sameHandle(handleOf(p), author))) {
+    if (shown.has(String(p.id))) continue;
+    const asked = byId.get(String(p.replying_to?.status || ""));
+    const withAsked = asked && !shown.has(String(asked.id)) ? [asked] : [];
+    take(own, [...withAsked.map((a) => renderComment(a)), renderComment(p, "author")].join("\n\n"), [...withAsked, p]);
+  }
+  const best = all
+    .filter((p) => !sameHandle(handleOf(p), author) && !shown.has(String(p.id)))
+    .sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0))
+    .slice(0, COMMENTS_MAX_OTHERS);
+  for (const p of best) take(others, renderComment(p), [p]);
+  const sections = [];
+  if (own.length) sections.push(["## Author's comments", "<!-- fxtwitter comments -->", ...own].join("\n"));
+  if (others.length) sections.push(["## Best comments", "<!-- fxtwitter comments -->", ...others].join("\n"));
+  if (sections.length && total > count) sections.push(`${sections.pop()}\n\n_(${count} of ${total} comments stand here; the others were not saved)_`);
+  return sections;
+}
+
+async function collectComments(tweet, canon, ownThread, st) {
+  const total = tweet.replies ?? 0;
+  if (total <= 0) return [];
+  if (!st.skipRateLimit) await sleep(RATE_LIMIT_MS);
+  const clippedId = statusIdOf(canon);
+  const res = await fetchFxtReplies(clippedId);
+  const sections = res.ok
+    ? renderComments(res.replies, { author: handleOf(tweet), clippedId, threadIds: new Set(ownThread.map((p) => String(p.id))), total })
+    : [];
+  if (sections.length || (res.ok && ownThread.length > total)) return sections;
+  const why = res.ok ? "the service gave none" : reasonOf(res.error);
+  return [`## Best comments\n<!-- fxtwitter comments -->\n\n_(${total} comments stand below this post; they could not be read: ${why})_`];
+}
+
+export const QUOTE_MAX_LEVELS = 2;
+export const QUOTE_MAX_REQUESTS = 6;
+export const QUOTE_MAX_BYTES = 96 * 1024;
+export const QUOTES_MAX_BYTES = 192 * 1024;
+
+function quotedPosts(q, res) {
+  const id = String(q.id);
+  const posts = (Array.isArray(res.thread) ? res.thread : []).filter((p) => p?.id);
+  const self = { ...q, ...res.status, ...posts.find((p) => String(p.id) === id) };
+  return posts.some((p) => String(p.id) === id) ? posts.map((p) => (String(p.id) === id ? self : p)) : [self];
+}
+
+/**
+ * Read each quoted post with its whole thread, and the posts quoted in there
+ * down to QUOTE_MAX_LEVELS. `inClip` holds the ids the clip has already. What
+ * is not read stays in the list as { stopped }, so the clip can name it.
+ */
+async function collectQuotes(roots, inClip, st) {
+  const out = [];
+  let requests = 0;
+  const queue = roots.map((q) => ({ q, level: 1 }));
+  while (queue.length) {
+    const { q, level } = queue.shift();
+    const id = String(q.id || "");
+    if (id && (inClip.has(id) || out.some((e) => e.ids.has(id)))) continue;
+    const entry = { q, level, ids: new Set([id]), posts: [q] };
+    out.push(entry);
+    entry.clip = id && st.vaultIds.get(id);
+    if (!id || entry.clip) continue;
+    if (level > QUOTE_MAX_LEVELS || requests >= QUOTE_MAX_REQUESTS) { entry.stopped = true; continue; }
+    requests++;
+    if (!st.skipRateLimit) await sleep(RATE_LIMIT_MS);
+    const res = await fetchFxtThread(`${FXT_BASE}/2/thread/${id}`);
+    if (!res.ok) { entry.error = res.error; continue; }
+    entry.posts = quotedPosts(q, res);
+    for (const p of entry.posts) entry.ids.add(String(p.id));
+    queue.unshift(...entry.posts.filter((p) => p.quote).map((p) => ({ q: p.quote, level: level + 1 })));
+  }
+  return out;
+}
+
 export function followClip(clipPath, vault, apply, opts = {}) {
   return trackClipWrite(clipPath, () => followOne(clipPath, vault, apply, opts), { dryRun: !apply });
 }
@@ -1195,21 +1332,48 @@ function toBlockquote(text) {
     .join("\n");
 }
 
-function renderQuoteSection(tweet, clipName = "") {
-  const q = tweet.quote || {};
-  const author = q.author?.screen_name ? `@${q.author.screen_name}` : "(unknown)";
-  const text = clipName ? `Already clipped: ${wikilink(clipName)}` : toBlockquote(renderQuoteBody(q));
-  const url = q.url || "";
-  const lines = [
-    "## Crawled content",
-    `<!-- enriched ${TODAY} via fxtwitter (quote-context) -->`,
-    "",
-    `### Quoted tweet (${author})`,
-    "",
-    text,
-    "",
-  ];
-  if (url) lines.push(`[Quoted tweet](${url})`);
+function renderQuotedText(p) {
+  const article = p.article || {};
+  const md = article.content ? draftJsToMarkdown(article.content, article.media_entities, { headingOffset: 3 }) : "";
+  if (!md) return renderQuoteBody(p);
+  const title = String(article.title || "").replace(/\s+/g, " ").trim();
+  const own = String(p.text || "").trim();
+  return [own, title && `**${title}**`, md].filter(Boolean).join("\n\n");
+}
+
+function cutToBytes(text, max) {
+  return Buffer.from(text).subarray(0, max).toString("utf-8").replace(/\uFFFD+$/, "");
+}
+
+/** Render what collectQuotes returned. Every word of a post is blockquoted. */
+function renderQuoteSection(entries) {
+  const lines = ["## Crawled content", `<!-- enriched ${TODAY} via fxtwitter (quote-context) -->`];
+  let total = QUOTES_MAX_BYTES;
+  for (const { q, level, posts, clip, stopped, error } of entries) {
+    const author = q.author?.screen_name ? `@${handleOf(q)}` : "(unknown)";
+    const url = q.url || (q.id ? postUrl(q) : "");
+    if (stopped || total <= 0) {
+      lines.push("", `_(stopped here: there is one more quoted post by ${author}, not saved: ${url})_`);
+      continue;
+    }
+    lines.push("", `### ${level > 1 ? "Quoted inside the quote" : "Quoted tweet"} (${author})`);
+    let left = Math.min(QUOTE_MAX_BYTES, total);
+    total -= left;
+    for (const p of clip ? [] : posts) {
+      if (left <= 0) { lines.push("", `_(stopped here: the rest of this thread is not saved, the limit for quoted text is reached: ${postUrl(p)})_`); break; }
+      if (posts.length > 1) lines.push("", `**@${handleOf(p)}** ${postUrl(p)}`);
+      const text = renderQuotedText(p);
+      const kept = cutToBytes(text, left);
+      left -= Buffer.byteLength(kept);
+      lines.push("", toBlockquote(kept));
+      if (kept !== text) { lines.push("", "_(cut here: the limit for quoted text is reached)_"); }
+    }
+    total += left;
+    if (clip) lines.push("", `Already clipped: ${wikilink(clip)}`);
+    if (error) lines.push("", `_(only this post: its thread could not be read: ${reasonOf(error)})_`);
+    lines.push("");
+    if (url) lines.push(`[Quoted tweet](${url})`);
+  }
   return lines.join("\n");
 }
 
@@ -1338,7 +1502,18 @@ export function processClip(clipPath, vault, dryRun, opts = {}) {
   return trackClipWrite(clipPath, () => enrichClip(clipPath, vault, dryRun, opts), { dryRun });
 }
 
-const LEFT_OUT = "X's interface gives no quoted post, no earlier posts, no thread and no pages behind links";
+const LEFT_OUT = "X's interface gives no quoted post, no earlier posts, no thread, no comments and no pages behind links";
+
+/** The quoted posts, the earlier posts, the pages behind links and the comments of a post. */
+async function readAround(tweet, canon, follow, { thread, parents, links, comments }) {
+  const ownThread = (thread || []).filter((p) => p?.id && sameHandle(handleOf(p), handleOf(tweet)));
+  const inClip = new Set([statusIdOf(canon), ...ownThread.map((p) => String(p.id))]);
+  const quotes = await collectQuotes([tweet.quote, ...ownThread.map((p) => p.quote)].filter(Boolean), inClip, follow);
+  for (const e of quotes) for (const id of e.ids) follow.visited.add(id);
+  const chain = await followChain(tweet, canon, follow, { thread, parents, links });
+  const said = comments ? await collectComments(tweet, canon, ownThread, follow) : [];
+  return { sections: [...(quotes.length ? [renderQuoteSection(quotes)] : []), ...chain.sections, ...said], markers: chain.markers };
+}
 
 /** Who reads the post for a clip: FxTwitter, or X's own interface when the user chose it. */
 function postReader(vault, clipPath) {
@@ -1351,7 +1526,7 @@ function postReader(vault, clipPath) {
       failed: (fxt, { rel }) => ({ glyph: "~", message: `${rel} -- partial (fxt fetch): ${fxt.error}` }),
       quoteMark: (hasQuote) => ({ tweet_has_quote: hasQuote }),
       thread: captureThread,
-      around: followChain,
+      around: readAround,
     };
   }
   return {
@@ -1474,20 +1649,16 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     section = renderArticleSection(tweet);
     didBodyFill = true;
   } else if (hasQuote) {
-    const quoteId = String(tweet.quote.id || "");
-    follow.visited.add(quoteId);
-    const quoteSection = renderQuoteSection(tweet, follow.vaultIds.get(quoteId));
     const ownText = (tweet.text || "").trim();
     if (thinBody && ownText) {
-      section = `${renderIdeaSection(tweet.text)}\n\n${quoteSection}`;
+      section = renderIdeaSection(tweet.text);
       didBodyFill = true;
       if (!fm.author) bodyFill.author = [`@${tweet.author?.screen_name || ""}`];
       if (isTelegramTitlePlaceholder(fm.title)) {
         bodyFill.title = ownText.replace(/\s+/g, " ").trim().slice(0, 80);
       }
-    } else {
-      section = quoteSection;
-      if (thinBody) quoteOnlyNoOwnText = true;
+    } else if (thinBody) {
+      quoteOnlyNoOwnText = true;
     }
   } else if (thinBody) {
     const tweetText = (tweet.text || "").trim();
@@ -1520,7 +1691,12 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const needsThread = thread.needsThread;
   if (thread.section) didBodyFill = true;
 
-  const context = await reader.around(tweet, canon, follow, { thread: thread.thread, parents: !IN_REPLY_SECTION_RE.test(body), links: !LINKED_SECTION_RE.test(body) });
+  const context = await reader.around(tweet, canon, follow, {
+    thread: thread.thread,
+    parents: !IN_REPLY_SECTION_RE.test(body),
+    links: !LINKED_SECTION_RE.test(body),
+    comments: !COMMENTS_SECTION_RE.test(body),
+  });
   if (context.sections.length) {
     section = [section, ...context.sections].filter(Boolean).join("\n\n");
     didBodyFill = true;
