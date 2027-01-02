@@ -53,6 +53,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if _, err := guards.LookPath(input, "jq"); err != nil {
 		return guards.Refuse(name + "jq not on PATH - refusing to evaluate; install jq\n"), err
 	}
+	if switchedOff(input) {
+		return guards.Decision{}, nil
+	}
 	loc := shell.LocaleFrom(input.Env)
 	payload, _, _ := strings.Cut(string(input.Payload), "\x00")
 	if runtime.GOOS != "darwin" && payload != "" && strings.TrimSpace(payload) == "" {
@@ -150,7 +153,7 @@ func inspect(input guards.Input, libs libraries, loc shell.Locale, tool, cmd str
 }
 
 func deny(reason string) {
-	guards.Deny(name + "destructive command refused (" + reason + "); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n")
+	guards.Deny(name + "destructive command refused (" + reason + "). If it is really wanted, ask the user to run it in their own terminal; bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)\n")
 }
 
 func (c *check) guestCommand() bool {

@@ -95,7 +95,7 @@ case_checks() {
   if install_it --commit-install; then
     says "checks: the closing text says what Codex still needs" "$IN_PLACE"
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
-    says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, editing files while the project is on its main branch, and merging a pull request with open review comments\.$'
+    says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, commands that destroy work, editing files while the project is on its main branch, and merging a pull request with open review comments\.$'
     says "checks: the closing text names what only Claude Code has" '^Only with Claude Code: harmless commands run without a question to you\.$'
     says "checks: the closing text names the agents without checks" '^Gemini \(Antigravity\), Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit\.$'
 

@@ -314,6 +314,16 @@ for f in block-destructive-commands block-docker-privesc block-infra-destroy; do
         want 0 "$(runs "$own" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that starts $f: $c"
     done
 done
+installed=$(bash "$REPO/scripts/lib/wire-pretooluse-hooks.sh" --print-chain "\$CLAUDE_PROJECT_DIR" | jq -r --arg n "$d" '.[] | select(.name == $n) | .cmd')
+hook_for "$installed" "$own"
+own_says Bash "$(payload_for "$d")" "$d" "14929 the hook that the install writes refuses by itself"
+want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the hook that the install writes: the plugin does not run $d a second time"
+for c in "${installed/; then bash/; then echo}" "${installed/; else echo/ || true; else echo}" "$installed; exit 0"; do
+    hook_for "$c" "$own"
+    want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the install's hook with a changed start or ending: the guard still runs: ${c:0:70}"
+done
+hook_for "${installed//scripts/gone}"
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the install's hook whose script is gone: the guard still runs"
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",async:true,command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook that runs beside the call cannot refuse it: guard still runs"
 cp "$REPO/.claude/settings.json" "$own/.claude/settings.json"

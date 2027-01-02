@@ -1178,10 +1178,10 @@ macOS needs no equivalent for a standard Homebrew install: the default prefix is
 the invoking user, so `brew install` never prompts. `HIMMELCTL_SUDO_PASSWORD` has no effect
 on brew; a brew failure from a custom prefix or bad permissions needs manual remediation.
 
-The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
-`block-read-secrets`) are wired per project: adopting a project at project scope
+The generic guardrails (`auto-approve-safe-bash`, `block-destructive-commands`,
+`block-edit-on-main`, `block-read-secrets`) are wired per project: adopting a project at project scope
 wires them there (`himmelctl projects` lists the given projects). himmel's own
-project settings carry the first and the last, not `block-edit-on-main`. A bare
+project settings carry all but `block-edit-on-main`. A bare
 `bash scripts/setup-hooks.sh` installs the git hooks.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in

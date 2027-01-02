@@ -316,6 +316,7 @@ const SCHEMA = {
       limits: REGISTRY,
       workflowGuards: REGISTRY,
       peer_taint_scope: { type: 'taintScope' },
+      destructive_check: { type: 'enum', values: ['on', 'off'] },
       specSignerPolicy: { type: 'enum', values: ['chief-default', 'explicit-only', 'always-operator'] },
     }, { upperScalars: true })),
     features: section(REGISTRY),

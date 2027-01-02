@@ -50,7 +50,7 @@ new_wt() { local d="$work/$1"; mkdir -p "$d/.claude"; printf '%s' "$d"; }
 lf() { printf '%s/.claude/settings.local.json' "$1"; }
 trio_n() { jq '[.hooks.PreToolUse[]?.hooks[].command | select(test("guardrail-skip-in-himmel"))] | length' "$(lf "$1")"; }
 has_all() {
-  [ "$(trio_n "$1")" = 3 ] && jq -e '.statusLine.command | test("claude-hud/dist/index.js")' "$(lf "$1")" >/dev/null \
+  [ "$(trio_n "$1")" = 4 ] && jq -e '.statusLine.command | test("claude-hud/dist/index.js")' "$(lf "$1")" >/dev/null \
     && jq -e --arg h "$work/handover-new" '.env.HANDOVER_DIR == $h and .env.CLAUDE_HUD_ALLOW_EXTRA_CMD == "1"
       and .extraKnownMarketplaces.himmel.source.source == "directory"
       and ([.hooks.SessionStart[]?.hooks[].command | select(test("inject-initiative"))] | length == 1)
@@ -153,8 +153,8 @@ rm -rf "$work/reused"; mkdir -p "$work/reused"; echo unrelated > "$work/reused/f
 ( cd "$adopted" && CDPATH=. COPY_SRC="$SEED" PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$adopted" --profile core --skip-hooks ) >"$work/adopt.log" 2>&1 \
   || { cat "$work/adopt.log" >&2; die "adopt failed"; }
 alf="$(lf "$adopted")"
-[ "$(trio_n "$adopted")" = 3 ] || die "adopt left no trio in $alf"
-[ "$(trio_n "$work/old-wt" 2>/dev/null)" = 3 ] && jq -e .statusLine "$(lf "$work/old-wt")" >/dev/null \
+[ "$(trio_n "$adopted")" = 4 ] || die "adopt left no trio in $alf"
+[ "$(trio_n "$work/old-wt" 2>/dev/null)" = 4 ] && jq -e .statusLine "$(lf "$work/old-wt")" >/dev/null \
   && pass "adopt re-seeds an existing worktree" || fail "adopt re-seeds an existing worktree" "$(tail -5 "$work/adopt.log")"
 [ ! -e "$work/reused/.claude" ] && pass "adopt writes nothing into a stale worktree path that another folder reuses" || fail "adopt wrote into a reused stale path"
 cmp -s "$W/scripts/worktree.sh" "$adopted/scripts/worktree.sh" && pass "an inherited COPY_SRC does not change what adopt copies" || fail "an inherited COPY_SRC changed an adopted file"
@@ -163,7 +163,7 @@ copy="$adopted/scripts/lib/seed-worktree-local.sh"
 wt=$(new_wt wt-adopter)
 isolated=$(scrub_path "$PATH" node npm bun claude)
 env -u HIMMEL_REPO PATH="$core_bin:$isolated" bash "$copy" "$adopted" "$wt" >"$work/o" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(trio_n "$wt" 2>/dev/null)" = 3 ] && pass "the adopter's copy seeds with no himmel tree on PATH or HIMMEL_REPO" \
+[ "$rc" = 0 ] && [ "$(trio_n "$wt" 2>/dev/null)" = 4 ] && pass "the adopter's copy seeds with no himmel tree on PATH or HIMMEL_REPO" \
   || fail "the adopter's copy seeds with no himmel tree on PATH or HIMMEL_REPO" "rc=$rc $(cat "$work/o")"
 [ ! -e "$adopted/scripts/lib/wire-pretooluse-hooks.sh" ] && pass "control: the adopter tree has no hook-set source to fall back to" || fail "control: the adopter tree has a hook-set source"
 
@@ -181,7 +181,7 @@ cp "$work/seed.installed" "$copy" || die "restore the installed seed script"
 ( cd "$adopted" && git add -A >/dev/null 2>&1; git commit -q --no-verify -m install >/dev/null 2>&1 || true )
 if ( cd "$adopted" && PATH="$nd:$core_bin:$rest" bash scripts/worktree.sh feat/seeded --no-install ) >"$work/wtsh.log" 2>&1; then
   made="$adopted/.claude/worktrees/feat+seeded"
-  [ "$(trio_n "$made" 2>/dev/null)" = 3 ] && pass "the adopted sandbox's worktree.sh makes a worktree with the trio" \
+  [ "$(trio_n "$made" 2>/dev/null)" = 4 ] && pass "the adopted sandbox's worktree.sh makes a worktree with the trio" \
     || fail "the adopted sandbox's worktree.sh makes a worktree with the trio" "$(cat "$(lf "$made")" 2>&1 | head -c 300)"
 else
   fail "the adopted sandbox's worktree.sh runs" "$(tail -5 "$work/wtsh.log")"

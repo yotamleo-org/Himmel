@@ -964,7 +964,7 @@ const ALWAYS_ON_HELP = {
 };
 
 const TRACKERS = ['jira', 'github', 'local', 'none'];
-const PAGE_SETTINGS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.page).map((k) => [k.page.path, k.page]));
+const PAGE_SETTINGS = new Map([...require('./lib/config-keys.json').keys, ...lunaConfigLib.sections()].filter((k) => k.page).map((k) => [k.page.path, k.page]));
 const TRACKER_OPTIONS = PAGE_SETTINGS.get('commit.tracker').options;
 const TRACKER_LABELS = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.label]));
 const TRACKER_HELP = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.help]));
@@ -5754,7 +5754,10 @@ async function cmdConfigList(prefix, args) {
   if (!inspected) return 1;
   const rows = [];
   const add = (p, value, layer, extra) => rows.push({ path: p, value: value === undefined ? null : value, layer, protected: lunaConfigLib.isProtectedPath(p), ...extra });
-  const fromDoc = (p) => add(p, dig(inspected.doc, p.split('.')), dig(inspected.raw, p.split('.')) === undefined ? 'default' : 'config.json');
+  const fromDoc = (p) => {
+    const value = dig(inspected.doc, p.split('.'));
+    add(p, value, dig(inspected.raw, p.split('.')) === undefined ? 'default' : 'config.json', args.json ? pageOf(p, value) : {});
+  };
 
   const registry = guardRegistry();
   const workflow = registry.guards.filter((g) => g.tier === 'workflow');
@@ -5998,6 +6001,7 @@ function cmdConfigReset(keys, args) {
 function printChoices(withOptions) {
   let section = '';
   for (const [name, page] of PAGE_SETTINGS) {
+    if (!CONF_GET_KEYS[name]) continue;
     if (page.section !== section) {
       section = page.section;
       console.log(`\n${section}, for the project in this folder`);

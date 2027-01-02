@@ -47,15 +47,15 @@
       "track": "core",
       "requires": ["install"],
       "title": "Ship with guardrails",
-      "summary": "Edits and commits on your main branch, direct pushes to main and reads of secret files are refused. A guard against destructive shell commands is a separate plugin you turn on.",
+      "summary": "Edits and commits on your main branch, direct pushes to main, reads of secret files and commands that destroy work are refused.",
       "audience": "Anyone who installs himmel.",
-      "turn_on": "included in the starter install. The destructive-command guard is a separate plugin you turn on.",
+      "turn_on": "included in the starter install.",
       "outcome": "Every change Claude makes lands on its own branch in its own worktree, and the moves that can hurt a project are refused before they run.",
       "components": [
         { "id": "worktree-isolation", "name": "Worktree isolation", "status": "shipped", "detail": "<p>Claude may not edit files in your main checkout, whatever branch it is on. The refusal names the command that cuts a worktree: <code>bash scripts/worktree.sh feat/&lt;scope&gt;</code>.</p>" },
         { "id": "secret-file-protection", "name": "Secret-file protection", "status": "shipped", "detail": "<p>Reads of <code>.env</code> files, keys and similar secret files are refused. To read one on purpose, start Claude Code with <code>READ_SECRETS_OK=1</code> for that session.</p>" },
         { "id": "git-gates-commit-message-push-to-main", "name": "Git gates: commit, message, push to main", "status": "shipped", "detail": "<p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, a commit that holds a secret, and a commit message without a conventional type. The search for secrets needs <code>gitleaks</code>; without it every commit is refused. Once you chose a ticket system, they also refuse a message without a ticket such as <code>#1</code>.</p>" },
-        { "id": "destructive-command-guard", "name": "Destructive-command guard", "status": "shipped", "plugin": "himmel-guard@himmel", "detail": "<p>Off until you turn it on: run the installer without <code>--scope</code> and answer yes to the himmel-guard question, or add <code>--with-guard-plugin</code> to <code>adopt.sh</code>. Then it refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p>" },
+        { "id": "destructive-command-guard", "name": "Destructive-command guard", "status": "shipped", "detail": "<p>On in every project install. It refuses <code>rm -rf</code> on a folder with work in it, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session. To switch it off for good, run <code>himmelctl config set policy.destructive_check off</code> in your own terminal.</p>" },
         { "id": "pr-check-review-panel", "name": "<code>/pr-check</code> review panel", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Reviews a branch before its pull request opens: Claude reads the diff (and a second model family too, once you turn on the <a href=\"#t-review\">Cross-model review</a> track), you rule on each finding, and a round repeats until nothing blocking is left.</p>" }
       ],
       "example": {
@@ -65,8 +65,8 @@
           { "kind": "out", "label": "You see", "text": "⛔ block-read-secrets: refusing Read of secret file: ~/your-project/.env" },
           { "kind": "cmd", "label": "Run", "text": "$ git push origin main" },
           { "kind": "out", "label": "You see", "text": "ERROR: Direct push to 'main' is not allowed.\nOpen a PR from a worktree branch instead." },
-          { "kind": "say", "label": "Ask Claude to run rm -rf build" },
-          { "kind": "out", "label": "You see", "text": "block-destructive-commands: destructive command refused (recursive rm); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)" },
+          { "kind": "say", "label": "Ask Claude to run rm -rf drafts" },
+          { "kind": "out", "label": "You see", "text": "block-destructive-commands: destructive command refused (recursive rm). If it is really wanted, ask the user to run it in their own terminal; bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)" },
           { "kind": "p", "html": "Each of Claude's refusals names a one-session bypass, which you set when you start Claude (for example <code>READ_SECRETS_OK=1 claude</code>), never per command. The push-to-main gate has no bypass: changes reach main through a pull request." }
         ]
       },

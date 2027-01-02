@@ -24,7 +24,8 @@ WIRE_HOOK_SET_JSON='[
   {"name":"auto-approve-safe-bash","matcher":"Bash","script":"scripts/hooks/auto-approve-safe-bash.sh","aliases":[]},
   {"name":"block-edit-on-main","matcher":"Edit|Write|MultiEdit|NotebookEdit","script":"scripts/hooks/block-edit-on-main.sh","aliases":[]},
   {"name":"block-read-secrets","matcher":"Bash|Read|Grep","script":"scripts/hooks/block-read-secrets.sh","aliases":[]},
-  {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]}
+  {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]},
+  {"name":"block-destructive-commands","matcher":"Bash","script":"scripts/hooks/block-destructive-commands.sh","aliases":[]}
 ]'
 WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge
 
@@ -216,7 +217,7 @@ wire_pretooluse_hooks() {
   local specs
   specs=$(wire_chain_specs "$prefix" | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name != $gate))') || return 1
   _wire_pretooluse_specs "$settings" "$specs" "$dry_run" \
-    "DRY: merge 3 PreToolUse hook stanzas into $settings (prefix: $prefix)"
+    "DRY: merge $(jq length <<< "$specs") PreToolUse hook stanzas into $settings (prefix: $prefix)"
 }
 
 wire_anchor_trio() {

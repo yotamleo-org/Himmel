@@ -62,7 +62,8 @@ wired_by_project() {
     chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $shim$rest; else $launch; fi)"
     entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"\$\`\\\\]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'BODY' ${dir}phase-entry[.]sh\""
     entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; (127\\) echo \"[^\"\$\`\\\\]*\" >&2 ;; )?\\*\\) echo \"([^\"\$\`\\\\]|[$]c(?![A-Za-z0-9_]))*\" >&2 ;; esac; exit 2"
-    started="\\A((command -p )?bash $file|$chain|$entry)\\s*\\z"
+    guarded="if \\[ -f $file \\]; then bash $file; fi"
+    started="\\A((command -p )?bash $file|$guarded|$chain|$entry)\\s*\\z"
     while IFS= read -r path; do
         if [ "$path" = node ]; then command -v node >/dev/null || return 1; continue; fi
         path=${path//\$\{CLAUDE_PROJECT_DIR\}/$CLAUDE_PROJECT_DIR}
@@ -72,7 +73,8 @@ wired_by_project() {
     done < <(jq -r --arg started "$started" --arg t "$tool" --arg body "$body" --arg path "\\Anode(?= )|[^\\s\"]*(?:$name|run-node[.]sh|run-hook-with-bash[.]js)" '.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
         | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
-        | select(contains("BODY") | not) | split($body) | join("BODY") | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
+        | select(contains("BODY") | not) | split($body) | join("BODY")
+        | sub("; else echo \"himmel: hook script missing [^\"`\\\\]*\" >&2; exit 0; fi\\z"; "; fi") | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
     return "$found"
 }
 

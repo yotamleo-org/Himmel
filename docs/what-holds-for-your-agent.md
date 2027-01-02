@@ -20,7 +20,8 @@ Gemini means Gemini in Antigravity, Grok means Grok Build.
 | **Secrets are not read.** An agent cannot open or print the files that usually hold passwords and keys. | yes | yes | no | no |
 | **No key in a web search.** An access key of a known form does not land in a web search or in the address of a page that is opened. | if switched on | no | no | no |
 | **No secret in a commit.** A password or key in a file is found before it is saved for good. | yes | yes | yes | yes |
-| **Nothing is destroyed.** An agent cannot delete whole folders, overwrite your history, tear down servers or databases, or start a container with power over your computer. | if switched on | no | no | no |
+| **Nothing is destroyed.** An agent cannot delete whole folders, overwrite your history or kill programs by force. | yes | yes | no | no |
+| **Servers and databases stay.** An agent cannot tear down servers or databases, or start a container with power over your computer. | if switched on | no | no | no |
 | **No edit on main.** An agent does not edit files while your project is on its main version. | yes | yes | no | with full access |
 | **Main is safe.** A push to main is refused, also one that would overwrite its history. | yes | yes | yes | yes |
 | **No merge with open findings.** An agent cannot merge a change while a check is red or its review is not settled. | yes | yes | no | no |
@@ -38,6 +39,7 @@ Gemini means Gemini in Antigravity, Grok means Grok Build.
 - **Secrets are not read.** It knows the files by their name and place, for example .env. A password inside an ordinary note is not noticed.
 - **No key in a web search.** It looks at the web search and the page reader that are built in, not at other tools that open pages.
 - **No secret in a commit.** If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
+- **Nothing is destroyed.** Build and cache folders such as node_modules may still be deleted. A program or script that deletes files by itself is not noticed.
 - **No edit on main.** It looks at the tools that edit files, not at a command that writes one. Files that git ignores can still be changed.
 - **Main is safe.** It guards what you push. Your own copy of main can still be changed on your computer. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.
 - **No merge with open findings.** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.

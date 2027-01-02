@@ -12,6 +12,7 @@
 #
 # Bypass: set DESTRUCTIVE_OK=1 in the shell that launched the agent. Session-
 # sticky; restart without it to re-enable the guard.
+# Switched off for good: policy.destructive_check "off" in ~/.himmel/config.json.
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
@@ -30,6 +31,12 @@ if ! { [ -r "$hook_dir/lib/hook-jq.sh" ] && . "$hook_dir/lib/hook-jq.sh"; } 2>/d
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-destructive-commands: jq not on PATH - refusing to evaluate; install jq" >&2
     exit 2
+fi
+
+_settings="${HOME:-}/.himmel/config.json"
+if [ -f "$_settings" ] && [ -r "$_settings" ] && [[ $(<"$_settings") == *'"destructive_check"'* ]] \
+   && jq -es 'length == 1 and (.[0] | try .policy.destructive_check catch null) == "off"' "$_settings" >/dev/null 2>&1; then
+    exit 0
 fi
 
 input=""
@@ -243,7 +250,7 @@ _c_keep_char() {
 }
 
 deny() {
-    echo "block-destructive-commands: destructive command refused ($1); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)" >&2
+    echo "block-destructive-commands: destructive command refused ($1). If it is really wanted, ask the user to run it in their own terminal; bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)" >&2
     exit 2
 }
 [ "$_noexp_over" = 0 ] || deny "more than 256 expansions at command position"

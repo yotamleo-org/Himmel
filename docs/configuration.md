@@ -381,14 +381,15 @@ A check runs only where a hook list starts it:
 - **In the himmel checkout:** `.claude/settings.json` for Claude Code,
   `.codex/hooks.json` for Codex, `.agents/hooks.json` for Antigravity.
 - **In your own project, or for your user:** the installer writes
-  `auto-approve-safe-bash`, `block-edit-on-main` and `block-read-secrets` into the
+  `auto-approve-safe-bash`, `block-destructive-commands`, `block-edit-on-main` and
+  `block-read-secrets` into the
   Claude Code settings file ([§4.2](#42-claude-code-settings--hooks)), and
   `block-unresolved-cr-merge` into a project's file only. On a Mac with a
   machine-wide install, `scripts/machine-setup/macos.sh` offers to add
   `auto-arm-on-cap` to your user's file.
 - **Where the plugin is on:** `himmel-ops` starts the rows marked *(plugin)*.
-  `himmel-guard` starts `block-destructive-commands`, `block-docker-privesc` and
-  `block-infra-destroy`. Codex and Antigravity start some of these in the himmel
+  `himmel-guard` starts `block-docker-privesc` and `block-infra-destroy`, and
+  `block-destructive-commands` where the project does not start it itself. Codex and Antigravity start some of these in the himmel
   checkout too.
 
 The table names only checks that one of these lists starts, so a check runs in
@@ -403,7 +404,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 |---|---|---|---|
 | `block-edit-on-main` *(only where the installer added it, to your project or your user)* | Edit/Write on a repo that is on `main`, or in the primary checkout | auth-gated | `EDIT_ON_MAIN_OK=1`; per-repo: a gitignored `.single-writer` file at the repo root |
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
-| `block-destructive-commands` | recursive `rm` (except [build and cache folders](../marketplace/plugins/himmel-guard/README.md) that git does not track), `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
+| `block-destructive-commands` | recursive `rm` (except [build and cache folders](../marketplace/plugins/himmel-guard/README.md) that git does not track), `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1`; for good: `himmelctl config set policy.destructive_check off` in your own terminal |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-unresolved-cr-merge` *(only where the installer added it, to your project)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
@@ -608,6 +609,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `policy.limits` | yes | `scripts/lib/policy.mjs` | Numeric policy limits. |
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
 | `policy.peer_taint_scope` | yes | `scripts/hooks/peer-taint-gate.sh` | Which sessions the peer-taint gate binds. |
+| `policy.destructive_check` | yes | `scripts/hooks/block-destructive-commands.sh` | Whether agents are refused commands that destroy work. On unless you set it to `off`. |
 | `policy.specSignerPolicy` | yes | `scripts/lib/policy.mjs` | Who signs routine specs. |
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |

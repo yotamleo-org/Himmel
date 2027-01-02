@@ -77,7 +77,8 @@ terminal. The check looks at the commands of the agent, never at yours.
 
 Shall the agent run such commands itself, for one session? Start it with the
 check off: `DESTRUCTIVE_OK=1 claude`. The check is off until you close that
-session.
+session. To switch it off for good, in every project on this computer, run
+`himmelctl config set policy.destructive_check off` in your own terminal.
 
 ## Updating and uninstalling
 

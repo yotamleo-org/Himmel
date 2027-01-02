@@ -40,7 +40,7 @@ test("in a project without Himmel every check is off with its reason, and nothin
   const m = await user().read();
   expect(m.checks.filter((c) => c.on !== false || !c.why)).toEqual([]);
   expect(m.checks.filter((c) => c.stopped)).toEqual([]);
-  expect([at(m, "nothing-destroyed").why, at(m, "no-secret-in-commit").why]).toEqual(["It comes with the plugin himmel-guard@himmel, which is not switched on.", "The commit checks of Himmel are not installed in this project."]);
+  expect([at(m, "servers-not-torn-down").why, at(m, "no-secret-in-commit").why]).toEqual(["It comes with the plugin himmel-guard@himmel, which is not switched on.", "The commit checks of Himmel are not installed in this project."]);
   expect(at(m, "no-git-stash")).toBeUndefined();
 });
 
@@ -69,11 +69,11 @@ test("a start that needs a file the project does not have is no check, and a sta
   u.put(join(u.shop, ".claude/logs/hook-runs.jsonl"), `${JSON.stringify({ ts: "2026-12-01T10:00:00Z", members: [] })}\n`);
   u.plugins({ "himmel-ops": [optional("block-docker-privesc.sh", "block-infra-destroy.sh"), optional("record-hook-integrity.sh"), alone("block-token-shaped-web-query.sh")] });
   let m = await u.read();
-  expect([at(m, "nothing-destroyed").on, at(m, "fingerprint"), at(m, "no-key-in-web-search").on, at(m, "no-key-in-web-search").stopped]).toEqual([false, undefined as never, true, null]);
+  expect([at(m, "servers-not-torn-down").on, at(m, "fingerprint"), at(m, "no-key-in-web-search").on, at(m, "no-key-in-web-search").stopped]).toEqual([false, undefined as never, true, null]);
   expect(at(m, "no-key-in-web-search").switchOff).toContain("himmel-ops@himmel");
   u.put(join(u.shop, "scripts/hooks/block-infra-destroy.sh"), "");
   m = await u.read();
-  expect([at(m, "nothing-destroyed").on, at(m, "nothing-destroyed").stopped]).toEqual([true, null]);
+  expect([at(m, "servers-not-torn-down").on, at(m, "servers-not-torn-down").stopped]).toEqual([true, null]);
   u.plugins({ "himmel-guard": [guard("block-destructive-commands.sh")] });
   m = await u.read();
   expect([at(m, "nothing-destroyed").on, at(m, "nothing-destroyed").stopped]).toEqual([true, null]);
@@ -88,6 +88,14 @@ test("a check that the settings of the agent switch off is off", async () => {
   expect((await set({ disableAllHooks: true })).map((c) => c!.on)).toEqual([false, false]);
   u.put(join(u.shop, ".claude/settings.local.json"), JSON.stringify({ disableAllHooks: false }));
   expect((await set({ disableAllHooks: true })).map((c) => c!.on)).toEqual([true, true]);
+});
+
+test("the check on commands that destroy is off when the user's settings say so", async () => {
+  const u = user(), on = async (value?: unknown) => { u.put(join(u.home, ".himmel/config.json"), JSON.stringify(value === undefined ? {} : { policy: { destructive_check: value } })); return at(await u.read(), "nothing-destroyed"); };
+  u.put(join(u.shop, ".claude/settings.json"), JSON.stringify(starts(chain("block-destructive-commands.sh"))));
+  expect([(await on()).on, (await on("on")).on, (await on("off")).on]).toEqual([true, true, false]);
+  expect((await on("off")).why).toBe("It is switched off in your settings.");
+  expect((await on()).switchOff).toContain("himmelctl config set policy.destructive_check off");
 });
 
 test("the check on foreign text is on only where foreign agents can write and the setting names the project", async () => {

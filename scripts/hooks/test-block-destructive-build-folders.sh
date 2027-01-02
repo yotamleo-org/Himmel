@@ -128,6 +128,15 @@ for hook in "$@"; do
     may 'docker build -t app .'
     may 'terraform plan'
 
+    mkdir -p "$HOME/.himmel"
+    printf '{"policy":{"destructive_check":"off"}}\n' > "$HOME/.himmel/config.json"
+    may 'rm -rf notes'
+    for set in '{"policy":{"destructive_check":"on"}}' '{"policy":{"destructive_check":false}}' '{"policy":{"destructive_check":"off"}}{' '{"destructive_check":"off"}'; do
+        printf '%s\n' "$set" > "$HOME/.himmel/config.json"
+        ask 2 "refused with $set" "$(payload 'rm -rf notes' "$p")"
+    done
+    rm "$HOME/.himmel/config.json"
+
     may 'rm -rf node_modules/'
     may 'rm -rf -- dist'
     may 'rm --recursive --force target'

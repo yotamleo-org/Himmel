@@ -26,13 +26,13 @@ export HIMMEL_PROVENANCE_DIR="$td/prov"
 
 s1="$td/s1.json"
 bash "$wire" "$s1" "/srv/himmel" >/dev/null
-check "3 PreToolUse stanzas"      "$(jq '.hooks.PreToolUse | length' "$s1")" "3"
+check "4 PreToolUse stanzas"      "$(jq '.hooks.PreToolUse | length' "$s1")" "4"
 check "auto-approve quoted path"  "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s1")" "$(hookcmd_expect '/srv/himmel/scripts/hooks/auto-approve-safe-bash.sh')"
 
 s3="$td/s3.json"
 bash "$wire" "$s3" "/srv/old/himmel" >/dev/null
 bash "$wire" "$s3" "/srv/new/himmel" >/dev/null
-check "clone-path change: still 3"   "$(jq '.hooks.PreToolUse | length' "$s3")" "3"
+check "clone-path change: still 4"   "$(jq '.hooks.PreToolUse | length' "$s3")" "4"
 check "clone-path change: new path"  "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s3")" "$(hookcmd_expect '/srv/new/himmel/scripts/hooks/auto-approve-safe-bash.sh')"
 
 s4="$td/s4.json"
@@ -68,7 +68,7 @@ check "PreToolUse idempotent" "$(cat "$s8")" "$b8"
 
 s8b="$td/s8b.json"; printf '   \n' > "$s8b"
 bash "$wire" "$s8b" "/srv/himmel" >/dev/null
-check "whitespace file -> 3 stanzas" "$(jq '.hooks.PreToolUse | length' "$s8b")" "3"
+check "whitespace file -> 4 stanzas" "$(jq '.hooks.PreToolUse | length' "$s8b")" "4"
 s8c="$td/s8c.json"; printf '\t\n ' > "$s8c"
 ( . "$wire"; wire_sessionstart_hook "$s8c" "/srv/himmel" "inject-initiative.sh" 0 >/dev/null )
 check "whitespace file -> SessionStart inject" "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$s8c")" "1"
@@ -106,7 +106,7 @@ check "same matcher twice: deduped to one" \
 s8f="$td/s8f.json"
 printf '%s' '{}' > "$s8f"
 bash "$wire" "$s8f" '/opt/we"ird/clone' >/dev/null 2>&1 || true
-check "quote in prefix: block still wired" "$(jq -r '.hooks.PreToolUse | length' "$s8f" 2>/dev/null)" "3"
+check "quote in prefix: block still wired" "$(jq -r '.hooks.PreToolUse | length' "$s8f" 2>/dev/null)" "4"
 cmd8f=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s8f" 2>/dev/null)
 if bash -n -c "$cmd8f" 2>/dev/null; then echo "ok - quote in prefix: command parses as shell"
 else echo "FAIL - quote in prefix: command does not parse as shell: [$cmd8f]"; fails=$((fails+1)); fi

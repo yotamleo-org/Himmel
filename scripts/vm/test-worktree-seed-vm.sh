@@ -106,7 +106,7 @@ if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
   local_f="$wt/.claude/settings.local.json"
   jq -e '.statusLine.command | test("claude-hud")' "$local_f" >/dev/null 2>&1 \
     && pass "the worktree's local file carries the statusLine command" || fail "the worktree's local file carries the statusLine command"
-  jq -e '[.hooks.PreToolUse[]?.hooks[].command | select(test("guardrail-skip-in-himmel"))] | length == 3' "$local_f" >/dev/null 2>&1 \
+  jq -e '[.hooks.PreToolUse[]?.hooks[].command | select(test("guardrail-skip-in-himmel"))] | length == 4' "$local_f" >/dev/null 2>&1 \
     && pass "the worktree's local file carries the trio" || fail "the worktree's local file carries the trio"
   [ "$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$sbx/.claude/settings.local.json" 2>/dev/null)" = "$conf_hd" ] \
     && pass "seeded: the sandbox's local file carries the himmel.conf HANDOVER_DIR" || fail "seeded: the sandbox's local file carries the himmel.conf HANDOVER_DIR"

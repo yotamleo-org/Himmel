@@ -70,6 +70,13 @@ async function foreignText(env: Env, repo: string): Promise<State> {
   return { on: false, why: "It works in the projects that policy.peer_taint_scope names in your settings, and this is not one of them." };
 }
 
+/** The user's own switch of the check on commands that destroy (scripts/hooks/block-destructive-commands.sh). */
+function destructiveCheck(env: Env): State {
+  let set: unknown;
+  try { set = JSON.parse(read(join(env.HOME || homedir(), ".himmel", "config.json")) ?? "{}").policy?.destructive_check; } catch { return { on: true }; }
+  return set === "off" ? { on: false, why: "It is switched off in your settings." } : { on: true };
+}
+
 function switchOff(c: Listed, runs: Start[]): string {
   const s = c.switch, plugins = [...new Set(runs.map((r) => r.source).filter((p) => p.includes("@")))];
   if (!s) return "It has no switch of its own.";
@@ -77,6 +84,7 @@ function switchOff(c: Listed, runs: Start[]): string {
   if (s.kind === "plugin") return `Switch off the plugin ${(plugins.length ? plugins : [s.key]).join(" and ")} in the settings of the agent. The other checks of that plugin go with it.`;
   if (s.key === "packs") return `Take "${s.value}" out of the packs in .himmel/config.json or .himmel/packs.conf of your project.`;
   if (s.key === "protectedBranches") return "Name the branches to protect under protectedBranches in .himmel/config.json of your project. A branch you do not name is not protected.";
+  if (s.key === "policy.destructive_check") return `Run himmelctl config set ${s.key} off in your own terminal. It is off for every project on this computer.`;
   return `Set ${s.key} to "off" in .himmel/config.json of your home folder.`;
 }
 
@@ -95,6 +103,7 @@ export async function readChecks(env: Env, repo: string, now: number): Promise<C
       if (runs.length) {
         if (noHooks) return { on: false, why: "All checks of the agent are switched off in its settings (disableAllHooks)." };
         if (c.switch?.kind === "env" && c.switch.keys.every((k) => String(agentEnv[k]) === "1")) return { on: false, why: `It is switched off in the settings of the agent (${c.switch.keys.join(", ")}).` };
+        if (c.switch?.kind === "config" && c.switch.key === "policy.destructive_check") return destructiveCheck(env);
         return c.switch?.kind === "config" && c.switch.key === "policy.peer_taint_scope" ? await foreignText(env, repo) : { on: true };
       }
       if (blind) return { on: null, why: "The settings of the agent could not be read." };

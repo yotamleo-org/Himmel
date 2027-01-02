@@ -43,7 +43,7 @@ check "HIMMEL_REPO set" "$(jq -r '.env.HIMMEL_REPO' "$s")" "/srv/himmel"
 check "extra-cmd gate set" "$(jq -r '.env.CLAUDE_HUD_ALLOW_EXTRA_CMD' "$s")" "1"
 
 wire_all "$s" "/srv/himmel-moved"
-check "SC8 PreToolUse trio count" "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets)"))] | length' "$s")" "3"
+check "SC8 PreToolUse trio count" "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("scripts/hooks/(auto-approve-safe-bash|block-destructive-commands|block-edit-on-main|block-read-secrets)"))] | length' "$s")" "4"
 check "SC8 inject single"         "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$s")" "1"
 check "SC8 new path applied"      "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("himmel-moved/scripts/hooks/auto-approve"))] | length' "$s")" "1"
 check "SC8 rtk still single"      "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("rtk-hook-guard"))] | length' "$s")" "1"
