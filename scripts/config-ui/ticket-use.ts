@@ -1,6 +1,6 @@
 // ticket-use.ts: what the agents of every ticket have used so far, whichever provider they ran on. It reads T3 Code's finished
 // turns with the Cost page's own reader and keeps sums only. Rules and limits: docs/internals/usage-records.md, "Use per ticket".
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { openReadOnly } from "../state/open-readonly.mjs";
@@ -91,7 +91,10 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
   const stop = performance.now() + budgetMs;
   const store = load(env) ?? { until: new Date(now - FIRST_DAYS * 24 * HOUR).toISOString(), named: {}, closed: empty(), open: empty() };
   const turns = readT3Turns(env, store.until);
-  if (!turns) return { state: "nostore", until: store.until };
+  if (!turns) {
+    if (existsSync(t3File(env))) throw new Error("T3 Code's store is there but could not be read; nothing was counted");
+    return { state: "nostore", until: store.until };
+  }
   turns.sort((a, b) => (a.ended < b.ended ? -1 : a.ended > b.ended ? 1 : 0));
   const keys = [...new Set([...mirroredProjects(env).map((p) => p.key), ...(env.JIRA_PROJECT_KEY ? [env.JIRA_PROJECT_KEY] : [])])];
   const name = ticketNamer(keys), prices = loadPrices();
