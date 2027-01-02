@@ -91,7 +91,7 @@ function namedFolders(root, names) {
   const walk = (rel, top) => {
     let ents;
     try { ents = readdirSync(join(root, rel), { withFileTypes: true }); } catch (e) { if (e?.code === "ENOENT") return; throw e; }
-    if (top) top.probes.push(`${rel}/new-note.md`);
+    if (top) top.probes.push(`${rel}/new-note.md`, `${rel}/new-folder/new-note.md`);
     for (const e of ents) {
       const sub = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {

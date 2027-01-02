@@ -654,7 +654,7 @@ prov "$work/missing.yml" >/dev/null; rc=$?
 open_tree="$work/open"
 mkdir -p "$open_tree/scripts/qmd" "$open_tree/scripts/guardrails" "$open_tree/scripts/lib" "$work/bl/.himmel"
 cp "$repo_root/scripts/qmd/qmd-jina-gate.mjs" "$repo_root/scripts/qmd/qmd-collection-corpus.json" "$open_tree/scripts/qmd/"
-for f in guardrails/egress-matrix-eval.mjs lib/salus-model-blocklist.mjs lib/salus-blocklist-entry.cjs lib/policy-home.cjs lib/config-seam-gate.sh lib/chokepoint-seam-guard.sh; do
+for f in guardrails/egress-matrix-eval.mjs lib/salus-model-blocklist.mjs lib/salus-blocklist-entry.cjs lib/policy-home.cjs lib/config-seam-gate.sh lib/chokepoint-seam-guard.sh lib/qmd-collection-files.py; do
   [ ! -f "$repo_root/scripts/$f" ] || cp "$repo_root/scripts/$f" "$open_tree/scripts/$f"
 done
 node -e '
@@ -723,8 +723,8 @@ blocklist '[]'
 gate_with "$gate" "$work/bs.yml" "QMD_EMBED_MODEL=$OR_EMBED"; rc=$?
 [ "$rc" -eq 3 ] || fail "(50d) an empty blocklist opens nothing the shipped matrix denies: expected rc 3, got $rc"
 
-mkdir -p "$work/named/handovers/u/salus/deep" "$work/tree/templates/salus"
-: > "$work/named/handovers/u/salus/deep/a.md"
+mkdir -p "$work/named/handovers/u/salus" "$work/tree/templates/salus"
+: > "$work/named/handovers/u/salus/a.md"
 : > "$work/tree/templates/salus/a.md"
 ncfg() {
   printf 'collections:\n  luna:\n    path: %s\n    pattern: "**/*.md"\n    ignore:\n      - "%s"\nmodels:\n  embed: %s\n  rerank: %s\n  openai_base_url: %s\n' "$work/named" "$2" "$OR_EMBED" "$OR_RERANK" "$OR_BASE" > "$1"
@@ -738,7 +738,7 @@ run_path "$work/n2.yml"; rc=$?
 [ "$rc" -eq 0 ] || fail "(51b) the same folder on the ignore list: expected rc 0, got $rc: $(cat "$work/err")"
 ncfg "$work/n3.yml" 'handovers/**/salus/*.md'
 run_path "$work/n3.yml"; rc=$?
-[ "$rc" -eq 3 ] || fail "(51c) an ignore line that leaves a sub-folder in: expected rc 3, got $rc"
+[ "$rc" -eq 3 ] || fail "(51c) an ignore line that leaves a later sub-folder in: expected rc 3, got $rc"
 pcfg "$work/n4.yml" himmel "$work/tree"
 run_path "$work/n4.yml"; rc=$?
 [ "$rc" -eq 0 ] || fail "(51d) the public template folder in himmel: expected rc 0, got $rc: $(cat "$work/err")"
