@@ -1706,7 +1706,18 @@ ar() {
     ARRC=$?
     ARLAST=$(tail -n 1 "$tmp/ar.err")
 }
-AR=(--session S1 --ticket ACME-8067 --blocked-by prompt)
+AR=(--session S1 --ticket ACME-8067 --blocked-by prompt --why "- restarts the demo service")
+new_root arwhy; cfg "$ALL" true
+for w in none empty blank; do
+    case $w in none) W=() ;; empty) W=(--why '') ;; blank) W=(--why '  ') ;; esac
+    FAKE_ACTION=none ar 3 --no-wait "${AR[@]:0:6}" ${W[@]+"${W[@]}"} -- true
+    assert_eq "a request with the reason $w is refused" 2 "$ARRC"
+    assert_contains "a request with the reason $w names what is missing" "say why with --why" "$ARLAST"
+    assert_eq "a request with the reason $w sends no card" "" "$(tg notice sendMessage text)"
+done
+FAKE_ACTION=none ar 4 --no-wait "${AR[@]:0:6}" --why "$(printf '%300s' '')restarts the demo service" -- true
+assert_eq "the same request with a reason is filed" 75 "$ARRC"
+assert_contains "the card carries the reason" "restarts the demo service" "$(tg notice sendMessage text)"
 new_root arun; cfg "$ALL" true
 ar 3 "${AR[@]}" -- sh -c 'exit 3'
 assert_eq "RED 6: afk-run exits with the command's status" 3 "$ARRC"
