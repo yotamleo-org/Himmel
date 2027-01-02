@@ -127,8 +127,6 @@ All canonically documented: these are the structural gates. Linked, not restated
     `curl -fsSL https://cli.coderabbit.ai/install.sh | sh`, never the npm
     package. It puts `coderabbit` and `cr` in `~/.local/bin`, so any install
     step, doctor check or VM provision must check for `~/.local/bin/coderabbit`.
-    (The `@coderabbitai/bitbucket` npm library under `scripts/bitbucket` is
-    a different package.)
   - **Tests pin OUR seams, never other products.** A suite case asserts our
     integration and our wrapper's observable contract, never a permanent
     case re-proving a third-party library's, runtime's, or API's own
@@ -289,7 +287,7 @@ Canonical scheduled-launch mechanics live in [`docs/internals/handover-system.md
 - **Never tell a child to route around its own session's guards.** A review
   or test brief that says "build the payload another way if the hook refuses
   it" invites escalation: one reviewer went from placeholder substitution to
-  encoding script names past `guard-pr-check-literal`, and the classifier
+  encoding script names past a guard, and the classifier
   stopped it. Tell the child to report the denial as a finding and to rely on
   reading the code and on the PR's own real-hook tests instead.
 

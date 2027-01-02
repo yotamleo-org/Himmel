@@ -97,7 +97,7 @@ A computer that already has himmel for every project (`user` scope, in
 | Your install answers | `~/.claude/himmel/install-profile.json` (in `$HIMMELCTL_CACHE_DIR` instead, if you set it) | the installer, or `--from-profile` to replay them |
 | Hooks and the status line | `.claude/settings.json` (the status line in `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | [`himmelctl scope set`](../migrating.md#change-scope) |
 | Which plugins are on | the project's `.claude/settings.json` (`himmel-guard`: `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | `claude plugin install … --scope project`, `himmelctl profile …` |
-| Commit rules | `~/.himmel/himmel.conf` | the tracker questions, `himmelctl config set commit.tracker`, or edit the file |
+| Commit rules | `.himmel/project.conf` in your project (`~/.himmel/himmel.conf` for the whole computer) | the ticket question, `himmelctl config set commit.tracker`, or edit the file |
 | Vault, scheduled jobs, Telegram | `~/.himmel/config.json` | the installer, again |
 | Secrets | a file only you can read (mode 0600), never the answers file | the installer's secrets step, run from a plain terminal |
 | Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, only if you copy the [template](../user-scope-claude-md-template.md) there; on a computer with [an existing machine-wide install](../migrating.md#an-existing-machine-wide-install), `adopt.sh --scope user --with-user-rules` adds them too; a scope move leaves them alone | edit the file; uninstall removes a block the installer added |

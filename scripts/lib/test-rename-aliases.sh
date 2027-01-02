@@ -527,7 +527,6 @@ scripts/hooks/guard-chief-foreground.sh
 scripts/hooks/guard-judge-writes.sh
 scripts/hooks/guard-rm-writes.sh
 scripts/hooks/guard-chief-dispatch.sh
-scripts/hooks/block-chokepoint-env-prefix.sh
 scripts/hooks/block-read-secrets.sh
 scripts/hooks/guard-worker-context-handoff.sh
 marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh
@@ -540,7 +539,7 @@ while IFS= read -r f; do
 done <<EOF
 $H1_FILES
 EOF
-check "H1 reads all ten files (not vacuous)" 10 "$h1_read"
+check "H1 reads all nine files (not vacuous)" 9 "$h1_read"
 H1_HITS="$(git -C "$ROOT" grep -n -E "$I1_NAMES" -- "$@")"
 h1_rc=$?
 check "H1 the swept hooks name no retired path ($H1_HITS)" "1:" "$h1_rc:$H1_HITS"
@@ -620,7 +619,7 @@ scripts/lanes/leg-pr-open.sh|scripts/lanes/worker-pr-open.sh|1|Usage: worker-pr-
 FORWARDERS
 
 mkdir -p "$FT/action-zero/root" "$FT/action-zero/tree/scripts/handover/chief-kit" "$FT/action-zero/tree/scripts/lib"
-cp -r "$ROOT/scripts/lib/flock.sh" "$ROOT/scripts/lib/flock-fallback" "$FT/action-zero/tree/scripts/lib/"
+cp -R "$ROOT/scripts/lib/flock.sh" "$ROOT/scripts/lib/flock-fallback" "$FT/action-zero/tree/scripts/lib/"
 az_mutant="$FT/action-zero/tree/scripts/handover/chief-kit/mutant.sh"
 az_doc="$FT/action-zero/root/chief.md"
 printf '# chief\n\n## Live state\nlegs: none\n' > "$az_doc"

@@ -150,7 +150,7 @@ if [ -f "$cache" ]; then
     ej="$(jq -r '.epic // empty' "$cache" 2>/dev/null || true)"
     dj="$(jq -r '.done' "$cache" 2>/dev/null || true)"
     tj="$(jq -r '.total' "$cache" 2>/dev/null || true)"
-    if [ -n "$ej" ] && printf '%s' "$dj" | grep -qE '^[0-9]+$' && printf '%s' "$tj" | grep -qE '^[0-9]+$'; then
+    if [ -n "$ej" ] && grep -qE '^[0-9]+$' <<< "$dj" && grep -qE '^[0-9]+$' <<< "$tj"; then
         epic_part="$ej $dj/$tj"
     fi
 fi

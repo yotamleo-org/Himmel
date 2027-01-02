@@ -147,15 +147,15 @@ function stateLine(st, ui) {
 const TABS = [["overview", "Tools & guards"], ["station", "Station"], ["map", "Tool map"], ["hooks", "Hook wiring"], ["reviewers", "Reviewers"]];
 const tabs = (ui) => `<nav class="tabs" role="tablist" aria-label="Tool health">${TABS.map(([id, label]) => `<a class="tab" role="tab" aria-selected="${ui.tab === id && !ui.tool && !ui.guard}" href="${esc(toolHealthHref(ui, { tab: id }))}">${esc(label)}</a>`).join("")}</nav>`;
 
-export function renderToolHealth(st, token = "", ui = {}) {
+export function renderToolHealth(st, ui = {}) {
   st = st || {};
   ui = { tab: "overview", sort: "failed", ...ui, filters: { ...(ui.filters || {}) } };
   const data = st.data && st.data.state !== "error" ? st.data : null;
   const head = `<header class="ph"><h1>Tool health</h1><p>Is anything failing more than usual, and where? Recorded call attempts and outcomes · read-only.</p></header>`;
   const controls = ui.tab === "reviewers" && !ui.tool && !ui.guard ? "" : filterBar(data || st.data, ui);
   let body;
-  if (ui.tool) body = toolDrill(data, st.inventory, ui, token);
-  else if (ui.guard) body = guardDrill(data, ui, token);
+  if (ui.tool) body = toolDrill(data, st.inventory, ui);
+  else if (ui.guard) body = guardDrill(data, ui);
   else body = ({ station: () => stationTab(data, st.inventory, ui), map: () => mapTab(data, st.inventory, ui), hooks: () => hooksTab(data, st.inventory, ui), reviewers: () => reviewersTab(st.reviewers) }[ui.tab] || (() => overview(data, st, ui)))();
   return pg(`${head}${tabs(ui)}${controls}${stateLine(st, ui)}${body}`);
 }
@@ -464,15 +464,15 @@ function timingWords(e) {
   return `${e.elapsed_ms} ms of ${e.budget_ms} ms (${pct(e.ratio)})`;
 }
 const reasonWords = (e) => (e.kind === "other" ? `Other: ${e.reason}` : (REASON_ROWS.find(([k]) => k === e.kind) || [])[1] || `Other: ${e.reason}`);
-function callDrawer(e, token) {
-  const sess = UUID.test(e.session || "") ? `<a href="/agui/#${esc(new URLSearchParams({ t: token, run: e.session }).toString())}">${esc(e.session)}</a>` : e.session ? `<code>${esc(e.session)}</code>` : "—";
+function callDrawer(e) {
+  const sess = UUID.test(e.session || "") ? `<a href="/agui/#${esc(new URLSearchParams({ run: e.session }).toString())}">${esc(e.session)}</a>` : e.session ? `<code>${esc(e.session)}</code>` : "—";
   const row = (label, v) => `<div><dt>${esc(label)}</dt><dd>${v}</dd></div>`;
   return `<details><summary><code>${esc(e.call_id)}</code></summary><dl class="stats">${row("Time", esc(utc(e.ts)))}${row("Outcome", esc(OUTCOME_WORDS[e.outcome] || e.outcome))}${row("Reason code", `<code>${esc(e.reason)}</code>`)}${row("Guard", esc(e.member))}${row("Tool", esc(e.tool || "—"))}${row("Session", sess)}${row("Call id", `<code>${esc(e.call_id)}</code>`)}${row("Chain run", `<code>${esc(e.invocation)}</code>`)}${row("Time used", esc(timingWords(e)))}${row("Refusal line", e.deny_line ? esc(e.deny_line) : "—")}${row("Changed/stopped after refusal", "not recorded")}</dl></details>`;
 }
-const chainEvents = (events, token, empty) => table(["When (UTC)", "Outcome", "Reason", "Guard", "Tool", "Time used", "Refusal line", "Call"],
-  events.map((e) => `<tr data-chain-event="${esc(e.call_id)}">${td(esc(utc(e.ts)))}${td(esc(OUTCOME_WORDS[e.outcome] || e.outcome))}${td(esc(reasonWords(e)))}${td(esc(e.member))}${td(esc(e.tool || "—"))}${td(esc(timingWords(e)))}${tdWrap(e.deny_line ? esc(e.deny_line) : "—")}${tdWrap(callDrawer(e, token))}</tr>`), empty, "events");
+const chainEvents = (events, empty) => table(["When (UTC)", "Outcome", "Reason", "Guard", "Tool", "Time used", "Refusal line", "Call"],
+  events.map((e) => `<tr data-chain-event="${esc(e.call_id)}">${td(esc(utc(e.ts)))}${td(esc(OUTCOME_WORDS[e.outcome] || e.outcome))}${td(esc(reasonWords(e)))}${td(esc(e.member))}${td(esc(e.tool || "—"))}${td(esc(timingWords(e)))}${tdWrap(e.deny_line ? esc(e.deny_line) : "—")}${tdWrap(callDrawer(e))}</tr>`), empty, "events");
 const noteP = (text) => (text ? `<p class="sub">${esc(text)}</p>` : "");
-function guardWhy(data, h, token) {
+function guardWhy(data, h) {
   if (isClassifier(h.class)) return "";
   const c = data.chain, suffix = h.class.replace(/^denied\//, ""), known = chainKnown(c);
   const name = Object.keys(c && c.members || {}).find((k) => k.replace(/\.(sh|js|mjs|py)$/, "") === suffix), m = name ? c.members[name] : null;
@@ -486,10 +486,10 @@ function guardWhy(data, h, token) {
   const shown = m ? m.events : [], total = m ? m.denials + m.skips : 0;
   const more = m && shown.length < total ? `Showing the newest ${shown.length} of ${total}.` : "";
   const outside = known && !m ? "No hook-chain row names this guard; it may run outside the chain." : "";
-  const body = `${noteP(chainNote(c))}${table(["Reason", gap ? "Refusals" : "Refusals and skipped checks", "What it means"], rows)}${chainAudit(c)}${noteP(CHAIN_SCOPE)}${noteP(outside)}${noteP(unmatched)}${known ? `${chainEvents(shown, token, "No refusal or skipped check recorded for this guard in the chain logs")}${noteP(more)}` : ""}`;
+  const body = `${noteP(chainNote(c))}${table(["Reason", gap ? "Refusals" : "Refusals and skipped checks", "What it means"], rows)}${chainAudit(c)}${noteP(CHAIN_SCOPE)}${noteP(outside)}${noteP(unmatched)}${known ? `${chainEvents(shown, "No refusal or skipped check recorded for this guard in the chain logs")}${noteP(more)}` : ""}`;
   return box("guard-why", "Why it refused", "Was it the rule, a timeout, or a guard that never started? One row per exact call, from the hook-chain logs.", body);
 }
-function toolChain(data, key, token) {
+function toolChain(data, key) {
   const c = data && data.chain, tool = /^(Skill|Agent):/.test(key) ? null : key, known = chainKnown(c) && tool !== null;
   const mine = known ? (c.events || []).filter((e) => e.tool === tool) : [];
   const capped = known && isNum(c.events_total) && c.events_total > (c.events || []).length;
@@ -497,7 +497,7 @@ function toolChain(data, key, token) {
   const shown = mine.slice(0, 20);
   const notes = `${noteP(tool === null ? "Needs new data: the chain logs name the tool, not the skill or subagent, so its timeouts have no exact call ids. The hook runner would have to record which skill or subagent a call named." : chainNote(c))}${chainAudit(c)}${noteP(CHAIN_SCOPE)}`;
   const none = capped ? `None of the newest ${c.events.length} events name this tool; ${c.events_total - c.events.length} older events are not shown` : "No guard refused or skipped a call to this tool in the chain logs";
-  const events = known ? `${chainEvents(shown, token, none)}${noteP(shown.length < mine.length ? `Showing the newest ${shown.length} of ${capped ? "at least " : ""}${mine.length}.` : "")}` : "";
+  const events = known ? `${chainEvents(shown, none)}${noteP(shown.length < mine.length ? `Showing the newest ${shown.length} of ${capped ? "at least " : ""}${mine.length}.` : "")}` : "";
   return box("chain", "Timeouts and recent events", "How often did a guard time out on this tool, and what happened last? Guards that refused or skipped a call to it, from the hook-chain logs.", `<dl class="stats">${stat("timeouts", "Timeouts", timeouts)}</dl>${notes}${events}`);
 }
 function timeBox(t, c) {
@@ -511,9 +511,9 @@ function timeBox(t, c) {
   const stats = `<dl class="stats">${stat("ttr-p50", "Median (p50)", ms(tm.p50_ms))}${stat("ttr-p95", "p95", ms(tm.p95_ms))}${stat("ttr-n", "Calls timed", num(tm.n))}${stat("ttr-batched", "Batched calls", batched)}${stat("ttr-missing", "Calls with no time", num(tm.missing))}${stat("ttr-hook", "Hook chain time", hookText)}</dl>`;
   return box("time", "Time to result", "How long until this tool's result came back? The headline is calls issued alone; it is time to result (includes waiting and hooks), not the time the tool itself ran.", `${stats}${notes.map(noteP).join("")}`);
 }
-function evidence(sessions, ids, token) {
+function evidence(sessions, ids) {
   const seen = [...new Set(sessions || [])], ok = seen.filter((s) => UUID.test(s)), bad = seen.filter((s) => !UUID.test(s));
-  const links = ok.map((s) => `<a href="/agui/#${esc(new URLSearchParams({ t: token, run: s }).toString())}">${esc(s)}</a>`);
+  const links = ok.map((s) => `<a href="/agui/#${esc(new URLSearchParams({ run: s }).toString())}">${esc(s)}</a>`);
   return `<p class="sub">${ok.length} sessions with observations (not every session that ran)</p><p>${links.join("<br>") || "—"}</p>${bad.length ? `<p class="sub">Not a session id, so not a link: ${bad.map((s) => `<code>${esc(s)}</code>`).join(", ")}</p>` : ""}<p class="sub">Sampled call ids (up to 20, samples only): ${(ids || []).map(esc).join(", ") || "—"}</p>`;
 }
 function trendTable(trend, attr) {
@@ -559,11 +559,11 @@ function bashSections(data) {
 ${box("bash-cause", "Failures by cause", "Who broke the call: the command, the rtk hook, a himmel guard or the classifier? rtk filter failures need rtk to log the call id (later).", causeView(totals, b, rtkOk))}
 ${box("bash-rtk", "rtk vs bash", "Does going through rtk fail more often? Whole fleet: not split by role, lane or profile.", rtkBody, "whole fleet")}`;
 }
-function toolDrill(data, inv, ui, token) {
+function toolDrill(data, inv, ui) {
   const r = catalogue(data, inv).find((x) => x.key === ui.tool);
   if (!r) return `<section class="box">${back(ui)}<h2>No matching tool</h2>${sub(`“${ui.tool}” is not in this window's response or the station scan.`)}</section>`;
   const head = `${back(ui)}<h2>Tool drill-in: ${esc(displayName(r))} <span class="tag">${esc(KIND_LABEL[r.kind])}</span> <span class="tag">${esc(SRC_LABEL[r.src])}${r.source && r.src !== "core" ? ` · ${esc(r.source)}` : ""}</span></h2>`;
-  if (!r.t) return `<section class="box">${head}${sub("What happened to this tool in the window?")}<p class="nodata">No recorded calls in this window. The station scan lists it; calls ${isNum(data && data.totalCalls) ? "0" : "—"}.</p></section>${toolChain(data, r.key, token)}`;
+  if (!r.t) return `<section class="box">${head}${sub("What happened to this tool in the window?")}<p class="nodata">No recorded calls in this window. The station scan lists it; calls ${isNum(data && data.totalCalls) ? "0" : "—"}.</p></section>${toolChain(data, r.key)}`;
   const t = r.t, bad = badCounts(data).has(t.tool);
   const stats = `<dl class="stats">${stat("calls", "Calls", num(t.calls))}${stat("failed", "Failed", plus(t.failures, t.copied))}${stat("errors", "Tool errors", plus(t.errors, t.copied_errors))}${stat("denied", "Denied", num(t.denials))}${isNum(t.blocked) && t.blocked > 0 ? stat("blocked", "Blocked reports", num(t.blocked)) : ""}${stat("rate", "Failure rate", bad ? "Count check failed" : pct(t.rate))}${stat("error-rate", "Error rate", bad ? "—" : pct(t.error_rate))}${stat("recovery", "Changed/stopped after refusal", `${pct(t.recovery_rate)} (${num(t.recovered)} of ${num(t.known)} known)`)}</dl>`;
   const classes = table(["Class", "Count", "Share of this tool's calls"], (t.classes || []).map((c) => `<tr data-class="${esc(c.class)}">${td(esc(c.class))}${td(num(c.count))}${td(pct(ratio(c.count, t.calls)))}</tr>`), "No failure class recorded");
@@ -572,10 +572,10 @@ ${t.tool === "Bash" ? bashSections(data) : ""}
 ${timeBox(t, data.chain)}
 ${box("classes", "Failure classes", "Which kinds of failure, each over this tool's own calls.", classes)}
 ${box("trend", `${(t.trend || []).length}-day trend`, "Failure rate per UTC day; a gap is a day with no calls recorded.", trendTable(t.trend, "data-trend-day"))}
-${box("evidence", "Evidence", "Sessions that recorded this tool, opened in AG-UI.", evidence(t.sessions, t.tool_call_ids, token))}
-${toolChain(data, t.tool, token)}`;
+${box("evidence", "Evidence", "Sessions that recorded this tool, opened in AG-UI.", evidence(t.sessions, t.tool_call_ids))}
+${toolChain(data, t.tool)}`;
 }
-function guardDrill(data, ui, token) {
+function guardDrill(data, ui) {
   const h = data && (data.hooks || []).find((x) => x.class === ui.guard);
   if (!h) return `<section class="box">${back(ui)}<h2>No matching guard</h2>${sub(`“${ui.guard}” refused nothing in this window's response.`)}</section>`;
   const cohort = new Set((data.daily || []).map((d) => d.day)), by = new Map();
@@ -596,9 +596,9 @@ function guardDrill(data, ui, token) {
   return `<section class="box">${back(ui)}<h2>Guard drill-in: ${esc(h.class.replace(/^denied\//, ""))} <span class="tag">whole window</span></h2>${sub("On which days did this guard refuse calls, and which tool did it refuse, and why?")}</section>
 <div class="th-charts">${perDay}${week}</div>
 ${counting}
-${guardWhy(data, h, token)}
+${guardWhy(data, h)}
 ${split}
-${box("evidence", "Evidence", "Sessions where it refused, opened in AG-UI.", evidence(h.sessions, h.tool_call_ids, token))}`;
+${box("evidence", "Evidence", "Sessions where it refused, opened in AG-UI.", evidence(h.sessions, h.tool_call_ids))}`;
 }
 
 const sortable = (id, head, rows, ui, wrap = []) => {
