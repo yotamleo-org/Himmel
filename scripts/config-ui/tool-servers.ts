@@ -54,11 +54,8 @@ export function pluginServers(dir: string, kind: ".claude-plugin" | ".codex-plug
   return { servers, bad: manifest.state === "error" || listed.state === "error" };
 }
 
-export function codexAndAntigravity(env: Env, home: string, repo: string): { entries: Entry[]; sources: Found[] } {
+function codexConfigServers(own: { state: State; v?: any }, project: { state: State; v?: any }, trusted: boolean): { entries: Entry[]; sources: Found[] } {
   const entries: Entry[] = [], sources: Found[] = [];
-  const codexHome = env.CODEX_HOME || join(home, ".codex");
-  const own = toml(join(codexHome, "config.toml")), project = toml(join(repo, ".codex", "config.toml"));
-  const trusted = isObj(own.v?.projects) && isObj(own.v.projects[repo]) && own.v.projects[repo].trust_level === "trusted";
   const user = new Map(named(own.v?.mcp_servers)), local = new Map(named(project.v?.mcp_servers));
   for (const name of new Set([...user.keys(), ...local.keys()])) {
     const spec = merged(user.get(name), trusted ? local.get(name) : undefined);
@@ -67,7 +64,11 @@ export function codexAndAntigravity(env: Env, home: string, repo: string): { ent
   }
   sources.push({ id: "mcp-codex", reads: "~/.codex/config.toml → mcp_servers names", state: own.state, found: own.state === "ok" ? { servers: user.size } : null });
   sources.push({ id: "mcp-codex-project", reads: "$HIMMEL_REPO/.codex/config.toml → mcp_servers names", state: project.state, found: project.state === "ok" ? { servers: local.size } : null });
+  return { entries, sources };
+}
 
+function codexPluginServers(codexHome: string, own: { state: State; v?: any }, project: { state: State; v?: any }, trusted: boolean): { entries: Entry[]; source: Found } {
+  const entries: Entry[] = [];
   let on = 0, off = 0, bad = false;
   const userPlugins = isObj(own.v?.plugins) ? own.v.plugins : {}, localPlugins = trusted && isObj(project.v?.plugins) ? project.v.plugins : {};
   for (const id of new Set([...Object.keys(userPlugins), ...Object.keys(localPlugins)])) {
@@ -84,8 +85,12 @@ export function codexAndAntigravity(env: Env, home: string, repo: string): { ent
       if (enabled) on++; else off++;
     }
   }
-  sources.push({ id: "mcp-codex-plugins", reads: "~/.codex/plugins/cache/<marketplace>/<plugin>/<version>/ → server names", state: own.state === "ok" && bad ? "error" : own.state, found: own.state === "ok" && !bad ? { on, off } : null });
+  const source: Found = { id: "mcp-codex-plugins", reads: "~/.codex/plugins/cache/<marketplace>/<plugin>/<version>/ → server names", state: own.state === "ok" && bad ? "error" : own.state, found: own.state === "ok" && !bad ? { on, off } : null };
+  return { entries, source };
+}
 
+function antigravityServers(home: string): { entries: Entry[]; source: Found } {
+  const entries: Entry[] = [];
   const files = [join(home, ".gemini", "config", "mcp_config.json"), join(home, ".gemini", "antigravity", "mcp_config.json")].map(json);
   const state: State = files.some((f) => f.state === "error") ? "error" : files.some((f) => f.state === "ok") ? "ok" : "absent";
   const seen = new Set<string>();
@@ -94,9 +99,22 @@ export function codexAndAntigravity(env: Env, home: string, repo: string): { ent
     seen.add(name);
     entries.push({ name, agent: "Antigravity", from: "own settings", on: !isObj(spec) || (spec.disabled !== true && spec.enabled !== false), spec });
   }
-  sources.push({ id: "mcp-antigravity", reads: "~/.gemini/config/ and ~/.gemini/antigravity/ mcp_config.json → .mcpServers names", state, found: state === "ok" ? { servers: seen.size } : null,
-    ...(state === "ok" && !seen.size ? { reason: "none" } : {}) });
-  return { entries, sources };
+  const source: Found = { id: "mcp-antigravity", reads: "~/.gemini/config/ and ~/.gemini/antigravity/ mcp_config.json → .mcpServers names", state, found: state === "ok" ? { servers: seen.size } : null,
+    ...(state === "ok" && !seen.size ? { reason: "none" } : {}) };
+  return { entries, source };
+}
+
+export function codexAndAntigravity(env: Env, home: string, repo: string): { entries: Entry[]; sources: Found[] } {
+  const codexHome = env.CODEX_HOME || join(home, ".codex");
+  const own = toml(join(codexHome, "config.toml")), project = toml(join(repo, ".codex", "config.toml"));
+  const trusted = isObj(own.v?.projects) && isObj(own.v.projects[repo]) && own.v.projects[repo].trust_level === "trusted";
+  const config = codexConfigServers(own, project, trusted);
+  const plugins = codexPluginServers(codexHome, own, project, trusted);
+  const antigravity = antigravityServers(home);
+  return {
+    entries: [...config.entries, ...plugins.entries, ...antigravity.entries],
+    sources: [...config.sources, plugins.source, antigravity.source],
+  };
 }
 
 export function serverRows(entries: Entry[]): ServerRow[] {
