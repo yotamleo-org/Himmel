@@ -21,13 +21,13 @@ You write for each worker, when you start it, who it is, what it may do and whic
 - One part, one worker, one branch. Parts that do not need each other start together. A part that builds on another waits for it.
 - The first message is all a worker gets. Write in it: who it is and how it works (your role text, or the full path of the one in `roles` and what is different this time), what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report.
 - Name the model in every start. Without a name the agent's own default runs, and that can be the most expensive one. Take the model the user asked for, otherwise one that is good enough, and tell the user which.
-- Do not wait in a loop. End your turn; the answer of a worker wakes you. A worker that says it still waits, for a test in a queue for example, is not finished, and its real report may not wake you: call `t3_thread_wait` on it with `untilDelegatedWorkSettled`, and do what the answer says.
+- Do not wait in a loop. End your turn; the first answer of a worker wakes you. **Only the first one does.** After a later message to a worker, or when its first answer says that it still waits for something, call `t3_thread_wait` on its thread with `untilDelegatedWorkSettled`, again and again until it has answered. Never end your turn on such an answer.
 
 **The normal way: a folder made for this worker.** The user sees it as a thread of its own and can write to it.
 
 1. `bash scripts/worker-folder.sh <type/short-name> <agent> --tools "<tools>"` makes a branch in a folder of its own and prints the folder. The agent is `claude`, `codex`, `cursor`, `grok` or `other`. Add `--read <commit>` for somebody who only reads: the folder then shows that commit, and a second line names a file with its whole difference to the main branch.
 2. `t3_thread_launch` with `workspaceStrategy` `{"type": "existing_worktree", "worktreePath": "<the folder>"}`, a title that says role and task, the plain entry of the agent, the model, `notifyOnCompletion` true and your first message.
-3. Afterwards write to the same thread with `t3_thread_send`. When its branch is merged, or a reader is done, `git worktree remove <the folder>`.
+3. Afterwards write to the same thread with `t3_thread_send`, and wait for the answer with `t3_thread_wait`. When its branch is merged, or a reader is done, `git worktree remove <the folder>`.
 
 Give only the tools the task needs:
 
