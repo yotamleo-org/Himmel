@@ -2,6 +2,7 @@
 # shellcheck disable=SC2016
 # Promise: T2 jobs sharing one VM stay isolated, never send secrets, and always release or restore the VM.
 set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "SKIP: T2 runs on a Linux host only (flock, the process folder)"; exit 0; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "${TMPDIR:-$HOME/himmel_tmp}"

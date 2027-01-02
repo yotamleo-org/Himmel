@@ -289,14 +289,14 @@ _pm_url_nwo() {
 _pm_in_scope() {
     local aurl anwo
     [ -d "$_pm_anchor/scripts/handover/chief-kit" ] || return 1
-    aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || aurl=""  # swallow-ok: an unreadable origin means not positively another repo
+    aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || aurl=""
     anwo=$(_pm_url_nwo "$aurl") || anwo=""
     [ -z "$anwo" ] || [ -z "$PM_NWO" ] || [ "$(printf '%s' "$anwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$PM_NWO" | tr '[:upper:]' '[:lower:]')" ]
 }
 # shellcheck disable=SC2329
 _pm_base_check() {
     local now
-    now=$("${GH_CMD:-$GH_READ_BIN}" pr view "$1" --json baseRefName --jq .baseRefName 2>/dev/null) || now=""  # swallow-ok: an empty base refuses below
+    now=$("${GH_CMD:-$GH_READ_BIN}" pr view "$1" --json baseRefName --jq .baseRefName 2>/dev/null) || now=""
     now=${now%% *}
     if [ -z "$PM_BASE" ] || [ -z "$now" ]; then
         echo "PR #$1: the base could not be read; the admin retry did not run. Look at the pull request, then run the merge again if it is still open." >&2
@@ -310,7 +310,7 @@ _pm_base_check() {
 }
 if [ "$forge" = "github" ]; then
     _pm_anchor=$(cd "$SCRIPT_DIR/../.." && pwd -P)
-    _pm_url=$(git remote get-url origin 2>/dev/null) || _pm_url=""  # swallow-ok: an unreadable origin leaves the nwo empty and refuses on a harness anchor
+    _pm_url=$(git remote get-url origin 2>/dev/null) || _pm_url=""
     PM_NWO=$(_pm_url_nwo "$_pm_url") || PM_NWO=""
     # shellcheck source=../lib/interaction-call.sh
     # shellcheck disable=SC1091
@@ -327,7 +327,7 @@ forge_pre_merge_attempt() {
     [ "$PM_IC" = on ] || return 0
     if [ "$att" = 1 ]; then
         what=call
-        PM_BASE=$("${GH_CMD:-$GH_READ_BIN}" pr view "$num" --json baseRefName --jq .baseRefName 2>/dev/null) || PM_BASE=""  # swallow-ok: an empty base reads as unknown in the gate
+        PM_BASE=$("${GH_CMD:-$GH_READ_BIN}" pr view "$num" --json baseRefName --jq .baseRefName 2>/dev/null) || PM_BASE=""
         PM_BASE=${PM_BASE%% *}
         interaction_call pr-merge "$PM_RUN" call "$PM_NWO" "$num" "$head" "$PM_BASE" 300 || rc=$?
         PM_A1=$IC_RESULT PM_TIP=$IC_LIVE

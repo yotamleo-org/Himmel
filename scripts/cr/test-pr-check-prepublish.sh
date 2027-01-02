@@ -187,19 +187,24 @@ mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep
 make locked
 make held
 for w in locked held; do mkdir -p "$t/$w/.git/refs/remotes/origin" && : > "$t/$w/.git/refs/remotes/origin/main.lock" || exit 2; done
+sed 's|^rest() .*|rest() { sleep 1; }|' "$root/scripts/cr/pr-check-prepublish.sh" > "$t/himmel/scripts/cr/quick-prepublish.sh" || exit 2
+mkdir "$t/counted" && printf '#!/bin/sh\necho "$@" >> "%s/naps"\nexec /bin/sleep "$@"\n' "$t/counted" > "$t/counted/sleep" && chmod +x "$t/counted/sleep" || exit 2
 mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/locked/.git/refs/remotes/origin/main.lock" > "$t/unlock/sleep" && chmod +x "$t/unlock/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
 runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
-[ "$#" != 0 ] || { make busy; runs="$runs busy"; }
+[ "$#" != 0 ] || make busy
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
 for w in shown unasked; do run "$w" "" "" small & done
 (cd "$t/recorded" && CASE=recorded bash "$check" small --title-file "$t/title" --body-file "$t/body" --recording "$t/recording" > "$t/recorded.out" 2>&1; echo "$?" > "$t/recorded.rc") &
 PATH="$t/unlock:$PATH" run locked &
 PATH="$t/quick:$PATH" run held &
-if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & PATH="$t/quick:$PATH" run starting & fi
+if [ "$#" = 0 ]; then
+    PATH="$t/counted:$PATH" run busy &
+    for w in silent starting; do PATH="$t/quick:$PATH" check=$HIMMEL_REPO/scripts/cr/quick-prepublish.sh run "$w" & done
+fi
 wait
 
 grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
@@ -255,6 +260,7 @@ told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' &&
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
+[ "$#" != 0 ] || { [ "$(sort -u "$t/counted/naps")" = 300 ]; say $? "the check starts nothing while it waits for a machine"; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
 
 left() { [ "$(cat "$t/$1.gates")" = "fix/count $(git -C "$t/$1" rev-parse HEAD) $t/origin.git $2" ]; }

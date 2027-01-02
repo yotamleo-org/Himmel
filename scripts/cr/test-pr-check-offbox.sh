@@ -477,7 +477,7 @@ esac'
     swap "$client" 'eval "home=~$user"' 'home=$OFFBOX_TEST_HOME'
     swap "$client" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$OFFBOX_TEST_HOME/.himmel/config.json'
     swap "$client" '"PATH=/usr/local/bin:' '"PATH=$home/.local/bin:/usr/local/bin:'
-    swap "$client" '[ "$alive" = 0 ] || sleep 1' '[ "$alive" = 0 ] || sleep 0.1'
+    swap "$client" 'rest() { read -r -t 1 <>"$tmp/tick" || :; }' 'rest() { sleep 0.1; }'
     swap "$ANCHOR/scripts/vm/google/google-pool.sh" $'        sleep 1\n        n=$((n + 1))' $'        sleep 0.1\n        n=$((n + 1))'
     swap "$ANCHOR/scripts/vm/google/google-pool.sh" 'while IFS= read -r -t 120 _' 'while IFS= read -r -t 30 _'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
@@ -590,7 +590,8 @@ case_relay_starts_nothing() {
         export tmp="$pool" pool_pid=none rounds=0
         eval "$(sed -n '/^plain()/p; /^relay() {/,/^}/p' "$CLIENT")"
         for name in wc sed grep tr cut awk head tail cat; do eval "$name() { echo $name >>\"$pool/starts\"; command $name \"\$@\"; }"; done
-        eval 'sleep() {
+        eval 'sleep() { echo sleep >>"$pool/starts"; rest; }
+        rest() {
             rounds=$((rounds + 1))
             echo >>"$pool/rounds"
             case "$rounds" in

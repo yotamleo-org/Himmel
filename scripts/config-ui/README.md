@@ -9,7 +9,10 @@ looks: [docs/internals/page-design.md](../../docs/internals/page-design.md).
 ## The config feed
 
 The Config page reads `GET /api/feed`: one `himmelctl report --json` shared by
-every request (about two minutes on the station, most of it the doctor).
+every request. Its doctor rows are the ones the last full run saved
+(`~/.himmel/state/doctor-cadence/report.json`, each with its own time); only six quick checks run
+anew. Where that file is missing or more than a day old, the report runs the whole doctor once,
+which can take minutes.
 
 - **Progress.** The report runs under `probe-progress.cjs` (`node --require`),
   which writes one stderr line per source as it starts:

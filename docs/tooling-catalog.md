@@ -1204,7 +1204,8 @@ signalled it. The runner and the scheduler are two scripts.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
-  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  bounded, niced `qmd embed -c luna`, until qmd says nothing is left, then not
+  again before the next refresh. Both pass the qmd egress gate first and skip
   while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
   crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
   because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`
@@ -1434,8 +1435,10 @@ no resident poller and no tokens. Pure bash + `gh` +
   keeps `last.tsv` / `alerted.tsv` / `counts` under
   `~/.himmel/state/doctor-cadence/` (`himmel-doctor.sh` itself
   judges the primary checkout from any cwd and a full run there writes
-  `last.tsv` + `counts` together; `--root <path>` judges another checkout and
-  writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
+  `last.tsv` + `counts` together, and every answer to `report.json`, which the
+  page and the chief's tick read instead of running the doctor again; a run with
+  `--only` renews its rows there, an update removes the file; `--root <path>`
+  judges another checkout and writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
   script last alerted on; an ad-hoc doctor run never moves it), goes to Telegram through `scripts/luna/cadence-alert.sh`; the
   first-ever run is a baseline (FAILs only); a doctor that prints no Summary
   line alerts too. `hud-custom-lines.sh` shows `himmel-doctor  N FAIL  M WARN` from
