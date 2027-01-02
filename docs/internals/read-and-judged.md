@@ -55,8 +55,8 @@ python3 scripts/eval/review-record.py grade sample.json                        #
 
 | What came of a finding | When |
 |---|---|
-| repaired | the next commit that was read changed the place it names, or within three lines of it |
-| not repaired | a newer commit was read and the place is as it was |
+| repaired | the next commit that was read changed the place it names, or within three lines of it, and nobody who read that commit says the same of it (half of the words) |
+| not repaired | a newer commit was read and the place is as it was, or the same is said of it again |
 | no place | a list line names no file and line: a finding or only a note, so it is counted apart |
 | unknown | no newer commit was read, or a commit is not on this computer |
 

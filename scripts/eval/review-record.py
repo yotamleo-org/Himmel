@@ -9,8 +9,8 @@ Usage: review-record.py update [--since <day>]   read the review threads of T3 C
 Nobody writes anything for it. It reads the last answer of each look, and Git for what came of a finding: the place
 it names is compared between the commit that was read and the next one that was read: by the same reviewer, otherwise
 by another one of the same builder on the same branch.
-  repaired      the place was changed, or its file is gone
-  not repaired  a newer commit was read and the place is as it was
+  repaired      the place was changed, or its file is gone, and nobody who read the newer commit says the same of it
+  not repaired  a newer commit was read and the place is as it was, or the same is said of it again
   no place      a list line that names no file and line: a finding or only a note, so it is counted apart
   unknown       no newer commit was read, or a commit is not here; never a guess
 Repaired means that the builder changed the place, not that the finding was right: `sample` and `grade` check that.
@@ -41,6 +41,7 @@ TITLE = re.compile(r"\b(guard.?reader|reader|judge)\b", re.I)
 PLACE = re.compile(r"(?<![\w/])\[?`?([\w.@+-]+(?:/[\w.@+-]+)*\.[\w-]+|[\w.@+-]+(?:/[\w.@+-]+)+):(\d+)")
 NONE = re.compile(r"^\W*(?:[0-9a-f]{40} )?(?:\W*(?:guard.?reader|reader|judge)\W*)*none\b", re.I)
 HASH = re.compile(r"\b[0-9a-f]{7,40}\b")
+CLOSING = re.compile(r"^\W*[0-9a-f]{40}\W+(?:guard.?reader|reader|judge)\W+(none|\d+)\b", re.I)
 ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s")
 
 
@@ -93,11 +94,16 @@ class Commits:
 
 
 def findings(text):
-    """None when the answer cannot be read, otherwise its findings; lines that start `left over:` are none."""
-    found, empty = [], False
+    """None when the answer cannot be read, otherwise its findings. Lines that start `left over:` are none, and the
+    closing line `<commit> reader: none` or `: 2 findings` says how many of the lines above it are findings."""
+    found, empty, said = [], False, []
     for line in text.splitlines():
         bare = re.sub(r"^[\s*`>-]+", "", line)
         if re.match(r"(?:\d+[.)]\s*)?[*`]*left.?over", bare, re.I):
+            continue
+        closing = CLOSING.match(line)
+        if closing:
+            said.append(int(closing[1]) if closing[1].isdigit() else 0)
             continue
         if NONE.match(line):
             empty = True
@@ -107,6 +113,8 @@ def findings(text):
             found.append({"file": place[1], "line": int(place[2]), "text": line.strip()})
         elif ITEM.match(line):
             found.append({"file": None, "line": None, "text": line.strip()})
+    if said:
+        return found[:sum(said)] if found or not sum(said) else None
     if empty and not any(f["file"] for f in found):
         return []
     return found or None
@@ -189,17 +197,28 @@ def changed(old, new):
             yield top + min(first + 1, last), top + last
 
 
-def came_of(finding, old, new, files):
+def same(a, b):
+    """The same finding at the same place: a repair often brings a new one there, so half of the words must come back."""
+    if a["file"] != b["file"] or abs(a["line"] - b["line"]) > NEAR:
+        return False
+    one, two = (set(re.findall(r"[a-z_]{4,}", re.sub(r"\(/[^)]*\)", "", f["text"].lower()))) for f in (a, b))
+    return 2 * len(one & two) >= min(len(one), len(two))
+
+
+def came_of(finding, old, new, files, again):
+    """`again`: the findings of everybody who read the new commit."""
     path = finding["file"]
     if not path:
         return "no place"
     if not old or not new:
         return "unknown"
+    if any(same(a, finding) for a in again if a["file"]):
+        return "not repaired"
     if "/" not in path:
-        same = [n for n in files.names(old) if n == path or n.endswith("/" + path)]
-        if len(same) != 1:
+        fits = [n for n in files.names(old) if n == path or n.endswith("/" + path)]
+        if len(fits) != 1:
             return "unknown"
-        path = same[0]
+        path = fits[0]
     before = files.lines(old, path)
     if before is None:
         return "unknown"
@@ -246,8 +265,9 @@ def update(since):
             if "next" in r and r["next"] == after:
                 continue
             r["next"] = after
+            again = [f for o in mine if after and o["commit"] == after for f in o["findings"]]
             for f in r["findings"]:
-                f["came_of"] = came_of(f, r["commit"], after, files)
+                f["came_of"] = came_of(f, r["commit"], after, files, again)
     files.close()
     save(kept.values())
     print(f"{len(rows)} looks read, {fresh} of them new or changed, {len(kept)} on record")
@@ -286,11 +306,11 @@ def show(since):
                     c["graded"] += 1
                     c["right"] += f["right"]
                     c["agree"] += f["right"] == (f["came_of"] == "repaired")
-    print("| Role | Model | Looks | Answered none | Unreadable | Findings with a place | Repaired, of those that can be followed | Unknown | List lines without a place, often only notes | Right, of the graded sample | Repaired if right and not if wrong, of the sample |")
-    print("|" + "---|" * 11)
+    print("| Role | Model | Looks | Answered none | Unreadable | Findings with a place | Repaired, of those that can be followed | Not repaired | Unknown | List lines without a place, often only notes | Right, of the graded sample | Repaired if right and not if wrong, of the sample |")
+    print("|" + "---|" * 12)
     for (role, model), c in sorted(groups.items(), key=lambda g: (g[0][0], -g[1]["looks"])):
         print(f"| {role} | {model} | {c['looks']} | {c['none']} | {c['unreadable']} | {c['all']} |"
-              f" {share(c['repaired'], c['repaired'] + c['not repaired'])} | {c['unknown']} | {c['no place']} |"
+              f" {share(c['repaired'], c['repaired'] + c['not repaired'])} | {c['not repaired']} | {c['unknown']} | {c['no place']} |"
               f" {share(c['right'], c['graded'])} | {share(c['agree'], c['graded'])} |")
 
 

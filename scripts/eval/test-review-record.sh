@@ -52,6 +52,11 @@ thread("r1", "Reader: a change", "gpt-1",
        (f"Repaired in {two}", f"none\n{two} reader: none"))
 thread("j1", "judge: a change", "claude-1", (f"Judge {one[:12]}", "src/a.txt:19: not what was asked"))
 thread("j2", "Judge again", "claude-1", (f"Judge {two}", "1. The proof cannot fail."))
+thread("j3", "Judge: proven", "claude-1", (f"Judge {one}", f"- step one: done in src/a.txt:20\n- src/b.txt:3 shows it\n{one} judge: none"))
+thread("j4", "Judge: named again", "claude-1", (f"Judge {one}", f"src/a.txt:20: still wrong\n{one} judge: 1 findings"),
+       (f"Repaired in {two}", f"src/a.txt:20: still wrong\n{two} judge: 1 findings"), builder="b3")
+thread("j5", "Judge: a new fault there", "claude-1", (f"Judge {one}", f"src/a.txt:20: number missing here\n{one} judge: 1 findings"),
+       (f"Repaired in {two}", f"src/a.txt:20: should start with capital letter\n{two} judge: 1 findings"), builder="b4")
 thread("g1", "Guard reader: a change", "gpt-1", (f"Read {two}", "src/a.txt:20: a gap"), builder="b2")
 thread("r2", "reader: stopped", "gpt-1", (f"Read {two}", "I will read the change now."), builder="b2")
 thread("x1", "Build the thing", "gpt-1", ("go", "src/a.txt:1: done"))
@@ -59,25 +64,29 @@ thread("s1", "Reader: private notes", "gpt-1", ("go", "src/a.txt:1: secret"), pr
 c.commit()
 PY
 
-is "each look is kept once" "$(run update)" "6 looks read, 6 of them new or changed, 6 on record"
+is "each look is kept once" "$(run update)" "11 looks read, 11 of them new or changed, 11 on record"
 came() { jq -r --arg t "$1" 'select(.thread == $t) | [.role, .model, .answer, (.findings[] | "\(.file):\(.line) \(.came_of)")] | join(", ")' "$REC"; }
 is "a changed place is repaired, an unchanged one is not, work notes and left over lines are no findings" "$(came r1)" \
   "reader, gpt-1, findings, src/a.txt:21 repaired, src/b.txt:20 not repaired
 reader, gpt-1, none"
 is "a commit that another reviewer of the same branch read next counts too" "$(came j1)" "judge, claude-1, findings, src/a.txt:19 repaired"
 is "a finding without a place is said to have none" "$(came j2)" "judge, claude-1, findings, null:null no place"
+is "places named as proof above a closing none are no findings" "$(came j3)" "judge, claude-1, none"
+is "a changed place that is named again is not repaired" "$(came j4)" "judge, claude-1, findings, src/a.txt:20 not repaired
+judge, claude-1, findings, src/a.txt:20 unknown"
+is "a new fault at the repaired place is another finding" "$(came j5 | head -n 1)" "judge, claude-1, findings, src/a.txt:20 repaired"
 is "without a newer look it stays unknown" "$(came g1)" "guard reader, gpt-1, findings, src/a.txt:20 unknown"
 is "an answer that cannot be read is counted as such" "$(came r2)" "reader, gpt-1, unreadable"
 is "other threads and other projects stay out" "$(came x1)$(came s1)$(grep -c secret "$REC")" "0"
-is "a second run keeps nothing twice" "$(run update)" "6 looks read, 0 of them new or changed, 6 on record"
+is "a second run keeps nothing twice" "$(run update)" "11 looks read, 0 of them new or changed, 11 on record"
 is "only the owner can read it" "$(find "$REC" -perm 600)" "$REC"
-is "the table counts and shows no text" "$(run show | grep '^| reader')" "| reader | gpt-1 | 3 | 1 | 1 | 2 | 50 % (1 of 2; 9 to 91) | 0 | 0 | no number yet | no number yet |"
+is "the table counts and shows no text" "$(run show | grep '^| reader')" "| reader | gpt-1 | 3 | 1 | 1 | 2 | 50 % (1 of 2; 9 to 91) | 1 | 0 | 0 | no number yet | no number yet |"
 is "the sample holds followed findings of one model" "$(run sample 9 --model gpt-1 | jq -r 'map(.came_of) | sort | join(",")')" "not repaired,repaired"
 run sample 9 --model gpt-1 | jq 'map(.right = true)' > "$T/graded.json"
 is "the grades are taken in" "$(run grade "$T/graded.json")" "2 grades taken in"
 run update > "$T/out"
 is "after the next run they still stand beside the count" "$(run show | grep '^| reader')" \
-  "| reader | gpt-1 | 3 | 1 | 1 | 2 | 50 % (1 of 2; 9 to 91) | 0 | 0 | 100 % (2 of 2; 34 to 100) | 50 % (1 of 2; 9 to 91) |"
+  "| reader | gpt-1 | 3 | 1 | 1 | 2 | 50 % (1 of 2; 9 to 91) | 1 | 0 | 0 | 100 % (2 of 2; 34 to 100) | 50 % (1 of 2; 9 to 91) |"
 is "what is graded is not drawn again" "$(run sample 9 --model gpt-1)" "[]"
 jq 'map(.text = "other")' "$T/graded.json" > "$T/wrong.json"
 run grade "$T/wrong.json" > "$T/out" 2>&1
