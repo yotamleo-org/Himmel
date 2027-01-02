@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 tree="$PWD"
 [ -f "$tree/scripts/handover/single-family.sh" ] || fail "scripts/handover/single-family.sh is absent: no config-driven single review family"
-[ -f "$tree/scripts/cr/claude-floor.mjs" ] || fail "run this driver from the repository root"
+[ -f "$tree/scripts/handover/claude-floor.mjs" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${TMPDIR:?}/ev-12946.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/h"
@@ -65,14 +65,14 @@ echo "   CRITICS_JSON and CRITICS_LOCAL_JSON naming a declaring file -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [overlay-env=>$got]"
 
 echo "3. a floor artifact relabelled to another family does not verify"
-node "$tree/scripts/cr/claude-floor.mjs" init-key > "$w/init.out" 2>&1 || { cat "$w/init.out"; fail "floor key init failed"; }
+node "$tree/scripts/handover/claude-floor.mjs" init-key > "$w/init.out" 2>&1 || { cat "$w/init.out"; fail "floor key init failed"; }
 h="0000000000000000000000000000000000000001"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$h" "$h" "$h" > "$w/art.json"
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$w/row.json"
-node "$tree/scripts/cr/claude-floor.mjs" sign "$w/art.json" "$w/row.json" > "$w/signed.json" || fail "signing the fixture artifact failed"
-if node "$tree/scripts/cr/claude-floor.mjs" verify "$w/signed.json" 2>/dev/null; then echo "   untouched claude artifact verifies"; else bad="$bad [untouched-artifact-rejected]"; fi
+node "$tree/scripts/handover/claude-floor.mjs" sign "$w/art.json" "$w/row.json" > "$w/signed.json" || fail "signing the fixture artifact failed"
+if node "$tree/scripts/handover/claude-floor.mjs" verify "$w/signed.json" 2>/dev/null; then echo "   untouched claude artifact verifies"; else bad="$bad [untouched-artifact-rejected]"; fi
 jq -c '.model = "gemini-floor" | .family = "gemini"' "$w/signed.json" > "$w/relabel.json" || fail "relabel fixture"
-if node "$tree/scripts/cr/claude-floor.mjs" verify "$w/relabel.json" 2>/dev/null; then
+if node "$tree/scripts/handover/claude-floor.mjs" verify "$w/relabel.json" 2>/dev/null; then
     echo "   relabelled gemini artifact verifies (wrong)"
     bad="$bad [relabel-accepted]"
 else
@@ -94,11 +94,11 @@ fd="$(git -C "$r" -c core.abbrev=10 diff --no-color --no-ext-diff "$fb...$fh" | 
 mkdir -p "$r/.git/cr-floor"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-2","dispatch_id":"d-2","model":"claude-floor","family":"claude","findings":[]}\n' "$fh" "$fb" "$fd" > "$w/fart.json"
 printf '{"id":"d-2","status":"completed","outcome":{"is_error":false,"session_id":"s-2"}}\n' > "$w/frow.json"
-node "$tree/scripts/cr/claude-floor.mjs" sign "$w/fart.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "signing the floor fixture"
+node "$tree/scripts/handover/claude-floor.mjs" sign "$w/fart.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "signing the floor fixture"
 if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family claude >/dev/null); then echo "   signed claude artifact accepted for claude"; else bad="$bad [floor-claude-rejected]"; fi
 if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family gemini >/dev/null); then bad="$bad [floor-gemini-accepted]"; else echo "   the same artifact is refused for gemini"; fi
 jq -c '.model = "gemini-floor" | .family = "gemini"' "$w/fart.json" > "$w/gem.json" || fail "gemini fixture"
-node "$tree/scripts/cr/claude-floor.mjs" sign "$w/gem.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "signing the gemini-labelled fixture"
+node "$tree/scripts/handover/claude-floor.mjs" sign "$w/gem.json" "$w/frow.json" > "$r/.git/cr-floor/$fh.json" || fail "signing the gemini-labelled fixture"
 if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family gemini >/dev/null); then bad="$bad [gemini-label-signed-with-claude-key-accepted]"; else echo "   a gemini-labelled artifact signed with the shared key is refused (no gemini dispatcher)"; fi
 rm -f "$r/.git/cr-floor/$fh.json"
 if (cd "$r" && bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$fh" --family claude >/dev/null); then bad="$bad [bare-row-accepted]"; else echo "   a bare avail row with no artifact is refused"; fi
