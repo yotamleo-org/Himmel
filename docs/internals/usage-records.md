@@ -255,11 +255,13 @@ is collected. It says what a running ticket will probably use, and how often tha
 - **How often right.** `hitRate` counts the results of the last 30 days: inside the first range, below it and
   above it. Dropped tickets are only a number. Work with a turn that has no price is left
   out of the dollars.
-- **Why this rule.** Tried backwards on 1,101 tickets merged from 23 December 2026 to
-  2 January 2027, the dollars were inside the range in 79 of 100 and the hours in 73. The type and
-  the sector of the ticket did not make it better. Counting running tickets as "at least so
-  much" made it worse.
-- **Limits.** The closing comes from the Jira copy on this computer; another tracker gets no estimates yet.
+- **Why this rule.** Run backwards over 35 days of one station (28 November 2026 to 2 January
+  2027), the dollars of 1,602 of 1,919 finished tickets were inside the range (83 of 100) and
+  the hours of 1,520 of 1,927 (79 of 100). The type and the sector of the ticket did not make it
+  better. Counting running tickets as "at least so much" made it worse. On a day when many
+  tickets become much bigger than the last 30, it is right less often: 68 of 100 on 24 December.
+- **Limits.** The closing comes from the Jira copy on this computer; another tracker gets no estimates yet. The range
+  is wide, because tickets differ that much.
 
 ## Call state, corrected usage and old states
 
