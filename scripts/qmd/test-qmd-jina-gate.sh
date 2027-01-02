@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-qmd-jina-gate.sh - an index holding a collection the egress matrix denies for Jina must never run a remote Jina model.
+# test-qmd-jina-gate.sh - an index holding a collection the egress matrix denies for a remote service must never run a model there.
 # Covers qmd-jina-gate.mjs and the daemon launcher that calls it. Hermetic: temp HOME, mock qmd and curl.
 set -u
 
@@ -11,8 +11,8 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 work="$(mktemp -d "${TMPDIR:-/tmp}/qmd-jina-gate.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
-JINA_EMBED='openai:jina-embeddings-v3'
-JINA_RERANK='openai:jina-reranker-v2-base-multilingual'
+REMOTE_EMBED='openai:qwen/qwen3-embedding-8b'
+REMOTE_RERANK='openai:cohere/rerank-4-fast'
 LOCAL_EMBED='hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf'
 
 cfg() {
@@ -30,91 +30,91 @@ cfg() {
 
 run_gate() { env -u QMD_EMBED_MODEL -u QMD_RERANK_MODEL -u QMD_GENERATE_MODEL -u QMD_OPENAI_BASE_URL node "$gate" "$@" 2>"$work/err"; }
 
-cfg "$work/a.yml" "$JINA_EMBED" "$LOCAL_EMBED" https://api.jina.ai/v1 himmel luna salus
+cfg "$work/a.yml" "$REMOTE_EMBED" "$LOCAL_EMBED" https://openrouter.ai/api/v1 himmel luna salus
 run_gate "$work/a.yml"; rc=$?
-[ "$rc" -eq 3 ] || fail "(1) salus in a Jina-embed index: expected rc 3, got $rc"
+[ "$rc" -eq 3 ] || fail "(1) salus in a remote-embed index: expected rc 3, got $rc"
 grep -q 'salus' "$work/err" || fail "(1) the refusal must name salus: $(cat "$work/err")"
 
-cfg "$work/b.yml" "$LOCAL_EMBED" "$JINA_RERANK" https://api.jina.ai/v1 himmel salus
+cfg "$work/b.yml" "$LOCAL_EMBED" "$REMOTE_RERANK" https://openrouter.ai/api/v1 himmel salus
 run_gate "$work/b.yml"; rc=$?
-[ "$rc" -eq 3 ] || fail "(2) salus in a Jina-rerank index: expected rc 3, got $rc"
+[ "$rc" -eq 3 ] || fail "(2) salus in a remote-rerank index: expected rc 3, got $rc"
 
-cfg "$work/c.yml" "$JINA_EMBED" "$JINA_RERANK" https://api.jina.ai/v1 \
+cfg "$work/c.yml" "$REMOTE_EMBED" "$REMOTE_RERANK" https://openrouter.ai/api/v1 \
   himmel luna ggs-local ggs-bridge agent-command-chain station-ops nvidia-steam-shader-cache jira-himmel roadmap-plan skills
 run_gate "$work/c.yml"; rc=$?
-[ "$rc" -eq 0 ] || fail "(3) the non-salus index on Jina: expected rc 0, got $rc: $(cat "$work/err")"
+[ "$rc" -eq 0 ] || fail "(3) the non-salus index on OpenRouter: expected rc 0, got $rc: $(cat "$work/err")"
 
 cfg "$work/d.yml" "$LOCAL_EMBED" "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf" - salus
 run_gate "$work/d.yml"; rc=$?
 [ "$rc" -eq 0 ] || fail "(4) local salus index: expected rc 0, got $rc: $(cat "$work/err")"
 
-cfg "$work/e.yml" "$JINA_EMBED" "$LOCAL_EMBED" https://api.jina.ai/v1 himmel mystery-collection
+cfg "$work/e.yml" "$REMOTE_EMBED" "$LOCAL_EMBED" https://openrouter.ai/api/v1 himmel mystery-collection
 run_gate "$work/e.yml"; rc=$?
-[ "$rc" -eq 3 ] || fail "(5) unmapped collection on Jina: expected rc 3, got $rc"
+[ "$rc" -eq 3 ] || fail "(5) unmapped collection on OpenRouter: expected rc 3, got $rc"
 grep -q 'mystery-collection' "$work/err" || fail "(5) the refusal must name the unmapped collection"
 
 cfg "$work/f.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" - salus
-QMD_EMBED_MODEL="$JINA_EMBED" QMD_OPENAI_BASE_URL=https://api.jina.ai/v1 node "$gate" "$work/f.yml" 2>"$work/err"; rc=$?
-[ "$rc" -eq 3 ] || fail "(6) QMD_EMBED_MODEL=openai:jina on a salus index: expected rc 3, got $rc"
+QMD_EMBED_MODEL="$REMOTE_EMBED" QMD_OPENAI_BASE_URL=https://openrouter.ai/api/v1 node "$gate" "$work/f.yml" 2>"$work/err"; rc=$?
+[ "$rc" -eq 3 ] || fail "(6) QMD_EMBED_MODEL=openai:... on a salus index: expected rc 3, got $rc"
 
 cfg "$work/g.yml" "openai:local-embed" "$LOCAL_EMBED" http://127.0.0.1:8080/v1 salus
 run_gate "$work/g.yml"; rc=$?
 [ "$rc" -eq 0 ] || fail "(7) loopback endpoint on salus: expected rc 0, got $rc: $(cat "$work/err")"
 
-cfg "$work/h.yml" "$JINA_EMBED" "$LOCAL_EMBED" - himmel salus
+cfg "$work/h.yml" "$REMOTE_EMBED" "$LOCAL_EMBED" - himmel salus
 run_gate "$work/h.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(8) openai: model with no base url on a salus index: expected rc 3, got $rc"
 
-cfg "$work/i.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" https://api.jina.ai/v1 himmel
-printf '  generate: openai:jina-something\n' >> "$work/i.yml"
+cfg "$work/i.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" https://openrouter.ai/api/v1 himmel
+printf '  generate: openai:other-model\n' >> "$work/i.yml"
 run_gate "$work/i.yml"; rc=$?
-[ "$rc" -eq 3 ] || fail "(9) Jina generate role: expected rc 3, got $rc"
+[ "$rc" -eq 3 ] || fail "(9) remote generate role: expected rc 3, got $rc"
 
 run_gate "$work/does-not-exist.yml"; rc=$?
 [ "$rc" -eq 2 ] || fail "(10) missing config: expected rc 2, got $rc"
 
-printf 'collections:\n  salus:\n    path: /x\nmodels: {embed: "openai:jina-embeddings-v3", openai_base_url: "https://api.jina.ai/v1"}\n' > "$work/j.yml"
+printf 'collections:\n  salus:\n    path: /x\nmodels: {embed: "openai:qwen/qwen3-embedding-8b", openai_base_url: "https://openrouter.ai/api/v1"}\n' > "$work/j.yml"
 run_gate "$work/j.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10a) flow-style models with salus: expected rc 3, got $rc"
 
-printf 'collections:\n    himmel:\n        path: /x\n    salus:\n        path: /y\nmodels:\n    embed: openai:jina-embeddings-v3\n    openai_base_url: https://api.jina.ai/v1\n' > "$work/k.yml"
+printf 'collections:\n    himmel:\n        path: /x\n    salus:\n        path: /y\nmodels:\n    embed: openai:qwen/qwen3-embedding-8b\n    openai_base_url: https://openrouter.ai/api/v1\n' > "$work/k.yml"
 run_gate "$work/k.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10b) four-space indentation with salus: expected rc 3, got $rc"
 grep -q 'salus' "$work/err" || fail "(10b) the refusal must name salus"
 
-printf 'collections: {salus: {path: /x}}\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n' > "$work/l.yml"
+printf 'collections: {salus: {path: /x}}\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$work/l.yml"
 run_gate "$work/l.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10c) flow-style collections: expected rc 3, got $rc"
 
-printf 'collections:\n  salus:\n    path: /x\nmodels:\n  embed: "openai\\x3ajina-embeddings-v3"\n  openai_base_url: https://api.jina.ai/v1\n' > "$work/m.yml"
+printf 'collections:\n  salus:\n    path: /x\nmodels:\n  embed: "openai\\x3aqwen/qwen3-embedding-8b"\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$work/m.yml"
 run_gate "$work/m.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10d) escaped openai URI with salus: expected rc 3, got $rc"
 
-printf 'collections:\n  salus:\n    path: /x\nmodels:\n  "embed": "openai\\x3ajina-embeddings-v3"\n  openai_base_url: https://api.jina.ai/v1\n' > "$work/n.yml"
+printf 'collections:\n  salus:\n    path: /x\nmodels:\n  "embed": "openai\\x3aqwen/qwen3-embedding-8b"\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$work/n.yml"
 run_gate "$work/n.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10e) quoted role key with escaped URI: expected rc 3, got $rc"
 
-printf 'collections:\n  luna:\n    path: /x\nmodels:\n  - embed: openai:jina-embeddings-v3\n' > "$work/o.yml"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  - embed: openai:qwen/qwen3-embedding-8b\n' > "$work/o.yml"
 run_gate "$work/o.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10f) unparsed models entry: expected rc 3, got $rc"
 
-printf 'collections:\n  salus:\n    path: /x\nmodels:\n  openai_base_url: https://api.jina.ai/v1\n' > "$work/p.yml"
+printf 'collections:\n  salus:\n    path: /x\nmodels:\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$work/p.yml"
 QMD_EMBED_MODEL=openai:remote-model.gguf node "$gate" "$work/p.yml" 2>"$work/err"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10g) openai:...gguf with salus: expected rc 3, got $rc"
 
-printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: http://api.jina.ai/v1\n' > "$work/q.yml"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: http://openrouter.ai/api/v1\n' > "$work/q.yml"
 run_gate "$work/q.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10h) http endpoint: expected rc 3, got $rc"
 
-printf 'collections:\n  salus:\n    path: /x\n"models":\n  embed: "openai\\x3ajina-embeddings-v3"\n  openai_base_url: https://api.jina.ai/v1\n' > "$work/qk.yml"
+printf 'collections:\n  salus:\n    path: /x\n"models":\n  embed: "openai\\x3aqwen/qwen3-embedding-8b"\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$work/qk.yml"
 run_gate "$work/qk.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10i) quoted top-level models key with salus: expected rc 3, got $rc"
 
-printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: http://api.jina.ai/v1\n' > "$work/qh.yml"
+printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: http://openrouter.ai/api/v1\n' > "$work/qh.yml"
 run_gate "$work/qh.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10j) http endpoint on a himmel-only index: expected rc 3, got $rc"
 
-printf 'collections:\n  salus:\n    path: /x\nmodels: {embed: "openai\\x3ajina-embeddings-v3", openai_base_url: "https://api.jina.ai/v1"}\n' > "$work/fe.yml"
+printf 'collections:\n  salus:\n    path: /x\nmodels: {embed: "openai\\x3aqwen/qwen3-embedding-8b", openai_base_url: "https://openrouter.ai/api/v1"}\n' > "$work/fe.yml"
 run_gate "$work/fe.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10k) flow-style models with an escaped URI and salus: expected rc 3, got $rc"
 
@@ -123,12 +123,12 @@ for empty in 'null' '{}' 'null # none'; do
   run_gate "$work/em.yml"; rc=$?
   [ "$rc" -eq 0 ] || fail "(10l) models: $empty over a salus-free config: expected rc 0, got $rc: $(cat "$work/err")"
 done
-for inl in '{embed: openai:jina-embeddings-v3}' 'nullx' '[]'; do
+for inl in '{embed: openai:qwen/qwen3-embedding-8b}' 'nullx' '[]'; do
   printf 'collections:\n  himmel:\n    path: /x\nmodels: %s\n' "$inl" > "$work/em.yml"
   run_gate "$work/em.yml"; rc=$?
   [ "$rc" -eq 3 ] || fail "(10l) models: $inl must stay refused: expected rc 3, got $rc"
 done
-printf 'collections:\n  salus:\n    path: /x\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n' > "$work/em.yml"
+printf 'collections:\n  salus:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$work/em.yml"
 run_gate "$work/em.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10l) plain remote models block with salus: expected rc 3, got $rc"
 printf 'collections:\n  salus:\n    path: /x\nmodels:\n  embed: %s\n  rerank: %s\n' "$LOCAL_EMBED" "$LOCAL_EMBED" > "$work/em.yml"
@@ -139,7 +139,7 @@ run_gate "$work/em.yml"; rc=$?
 [ "$rc" -eq 0 ] || fail "(10l) local .gguf models with salus: expected rc 0, got $rc: $(cat "$work/err")"
 
 for key in '"mo\x64els"' '"\x6dodels"' "'mod\\x65ls'" '"coll\x65ctions"'; do
-  printf 'collections:\n  salus:\n    path: /x\n%s:\n  embed: "openai\\x3ajina-embeddings-v3"\n  openai_base_url: https://api.jina.ai/v1\n' "$key" > "$work/ek.yml"
+  printf 'collections:\n  salus:\n    path: /x\n%s:\n  embed: "openai\\x3aqwen/qwen3-embedding-8b"\n  openai_base_url: https://openrouter.ai/api/v1\n' "$key" > "$work/ek.yml"
   run_gate "$work/ek.yml"; rc=$?
   [ "$rc" -eq 3 ] || fail "(10m) escaped top-level key $key: expected rc 3, got $rc"
   grep -q 'escaped quoted top-level key' "$work/err" || fail "(10m) $key: the refusal must carry the escaped-key message: $(cat "$work/err")"
@@ -149,22 +149,22 @@ run_gate "$work/ek.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10m) escaped key over local models: expected rc 3, got $rc"
 
 for key in 'models :' '? models' '&a models:' '!!str models:'; do
-  printf 'collections:\n  himmel:\n    path: /x\n%s\n  embed: "openai\\x3ajina-embeddings-v3"\n  openai_base_url: https://api.jina.ai/v1\n' "$key" > "$work/ak.yml"
+  printf 'collections:\n  himmel:\n    path: /x\n%s\n  embed: "openai\\x3aqwen/qwen3-embedding-8b"\n  openai_base_url: https://openrouter.ai/api/v1\n' "$key" > "$work/ak.yml"
   run_gate "$work/ak.yml"; rc=$?
   [ "$rc" -eq 3 ] || fail "(10n) top-level key '$key': expected rc 3, got $rc"
   grep -q 'unrecognised top-level key syntax' "$work/err" || fail "(10n) '$key': the refusal must carry the unrecognised-syntax message: $(cat "$work/err")"
 done
 
-printf 'collections:\r\n  himmel:\r\n    path: /x\r\nmodels: # c\r\n  embed: "openai\\x3ajina-embeddings-v3"\r\n  openai_base_url: https://api.jina.ai/v1\r\n' > "$work/sh.yml"
+printf 'collections:\r\n  himmel:\r\n    path: /x\r\nmodels: # c\r\n  embed: "openai\\x3aqwen/qwen3-embedding-8b"\r\n  openai_base_url: https://openrouter.ai/api/v1\r\n' > "$work/sh.yml"
 run_gate "$work/sh.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10o) CRLF models block with a trailing comment: expected rc 3, got $rc"
-printf '\357\273\277models:\n  embed: "openai\\x3ajina-embeddings-v3"\n  openai_base_url: https://api.jina.ai/v1\ncollections:\n  himmel:\n    path: /x\n' > "$work/sh.yml"
+printf '\357\273\277models:\n  embed: "openai\\x3aqwen/qwen3-embedding-8b"\n  openai_base_url: https://openrouter.ai/api/v1\ncollections:\n  himmel:\n    path: /x\n' > "$work/sh.yml"
 run_gate "$work/sh.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10o) BOM before a models block: expected rc 3, got $rc"
-printf '  collections:\n    himmel:\n      path: /x\n  models:\n    embed: "openai\\x3ajina-embeddings-v3"\n    openai_base_url: https://api.jina.ai/v1\n' > "$work/sh.yml"
+printf '  collections:\n    himmel:\n      path: /x\n  models:\n    embed: "openai\\x3aqwen/qwen3-embedding-8b"\n    openai_base_url: https://openrouter.ai/api/v1\n' > "$work/sh.yml"
 run_gate "$work/sh.yml"; rc=$?
 [ "$rc" -eq 3 ] || fail "(10o) indented root mapping: expected rc 3, got $rc"
-for esc in 'openai\x3ajina' 'openai:jina' 'openai\U0000003ajina'; do
+for esc in 'openai\x3aother' 'openai:other' 'openai\U0000003aother'; do
   printf 'collections:\n  himmel:\n    path: /x\nextra:\n  x: "%s"\n' "$esc" > "$work/sh.yml"
   run_gate "$work/sh.yml"; rc=$?
   [ "$rc" -eq 3 ] || fail "(10o) escaped colon $esc outside a role: expected rc 3, got $rc"
@@ -386,7 +386,7 @@ run_gate "$work/s3.yml"; rc=$?
 [ "$rc" -eq 0 ] || fail "(37c) a salus index with explicit local embed and rerank: expected rc 0, got $rc: $(cat "$work/err")"
 
 cfg "$work/k1.yml" "$OR_EMBED" "$OR_RERANK" "$OR_BASE" himmel
-( unset QMD_OPENAI_API_KEY JINA_API_KEY JINA_API; QMD_GATE_REQUIRE_KEY=1 run_gate "$work/k1.yml" ); rc=$?
+( unset QMD_OPENAI_API_KEY; QMD_GATE_REQUIRE_KEY=1 run_gate "$work/k1.yml" ); rc=$?
 [ "$rc" -eq 3 ] || fail "(38a) remote role with no key in the env: expected rc 3, got $rc"
 grep -q 'QMD_OPENAI_API_KEY' "$work/err" || fail "(38a) the refusal must name QMD_OPENAI_API_KEY: $(cat "$work/err")"
 QMD_GATE_REQUIRE_KEY=1 QMD_OPENAI_API_KEY=sk-env-secret-6 run_gate "$work/k1.yml"; rc=$?
@@ -438,14 +438,14 @@ launch() {
 
 cp "$work/a.yml" "$work/cfg/index.yml"
 launch index; rc=$?
-[ "$rc" -eq 1 ] || fail "(11) launcher on salus+Jina: expected rc 1, got $rc: $(cat "$work/err")"
+[ "$rc" -eq 1 ] || fail "(11) launcher on salus+remote: expected rc 1, got $rc: $(cat "$work/err")"
 [ ! -e "$work/started" ] || fail "(11) launcher STARTED qmd despite the refusal"
 grep -q 'salus' "$work/err" || fail "(11) the launcher refusal must name salus"
 
-printf 'QMD_OPENAI_API_KEY=sk-test-jina\n' > "$work/daemon0.env"; chmod 600 "$work/daemon0.env"
+printf 'QMD_OPENAI_API_KEY=sk-test-remote\n' > "$work/daemon0.env"; chmod 600 "$work/daemon0.env"
 cp "$work/c.yml" "$work/cfg/index.yml"
 launch index; rc=$?
-[ "$rc" -eq 0 ] || fail "(12) launcher on the non-salus Jina index: expected rc 0, got $rc: $(cat "$work/err")"
+[ "$rc" -eq 0 ] || fail "(12) launcher on the non-salus remote index: expected rc 0, got $rc: $(cat "$work/err")"
 [ -e "$work/started" ] || fail "(12) launcher did not start qmd"
 
 cp "$work/d.yml" "$work/cfg/index.yml"
@@ -454,7 +454,7 @@ QMD_JINA_GATE=/nonexistent/gate.mjs launch index; rc=$?
 
 cp "$work/c.yml" "$work/cfg/index.yml"
 QMD_JINA_GATE=/nonexistent/gate.mjs launch index; rc=$?
-[ "$rc" -eq 1 ] || fail "(14) Jina config with no gate script: expected rc 1, got $rc"
+[ "$rc" -eq 1 ] || fail "(14) remote config with no gate script: expected rc 1, got $rc"
 [ ! -e "$work/started" ] || fail "(14) launcher STARTED qmd with no gate to vet the config"
 
 cp "$work/d.yml" "$work/cfg/salus.yml"
@@ -465,22 +465,22 @@ grep -q -- '--index salus' "$work/qmd-calls" || fail "(15) qmd was not started w
 
 cp "$work/a.yml" "$work/cfg/salus.yml"
 launch salus; rc=$?
-[ "$rc" -eq 1 ] || fail "(16) salus index with Jina: expected rc 1, got $rc"
+[ "$rc" -eq 1 ] || fail "(16) salus index with a remote model: expected rc 1, got $rc"
 
 cp "$work/j.yml" "$work/cfg/index.yml"
 launch index; rc=$?
-[ "$rc" -eq 1 ] || fail "(17) launcher on flow-style salus+Jina: expected rc 1, got $rc"
-[ ! -e "$work/started" ] || fail "(17) launcher STARTED qmd on a flow-style salus+Jina config"
+[ "$rc" -eq 1 ] || fail "(17) launcher on flow-style salus+remote: expected rc 1, got $rc"
+[ ! -e "$work/started" ] || fail "(17) launcher STARTED qmd on a flow-style salus+remote config"
 
 env -u QMD_OPENAI_BASE_URL QMD_EMBED_MODEL="$LOCAL_EMBED" QMD_RERANK_MODEL="$LOCAL_EMBED" node "$gate" "$work/a.yml" 2>"$work/err"; rc=$?
-[ "$rc" -eq 3 ] || fail "(18) local env over a salus+Jina file: expected rc 3, got $rc"
+[ "$rc" -eq 3 ] || fail "(18) local env over a salus+remote file: expected rc 3, got $rc"
 grep -q 'salus' "$work/err" || fail "(18) the refusal must name salus"
-cfg "$work/k.yml" "$JINA_EMBED" "$LOCAL_EMBED" https://api.jina.ai/v1 himmel
+cfg "$work/k.yml" "$REMOTE_EMBED" "$LOCAL_EMBED" https://openrouter.ai/api/v1 himmel
 env QMD_OPENAI_BASE_URL=http://localhost:9/v1 node "$gate" "$work/k.yml" 2>"$work/err"; rc=$?
-[ "$rc" -eq 0 ] || fail "(18b) a clean Jina file must not be refused by an env base url: rc $rc"
-cfg "$work/k2.yml" "$JINA_EMBED" "$LOCAL_EMBED" https://api.jina.ai/v1 salus
+[ "$rc" -eq 0 ] || fail "(18b) a clean remote file must not be refused by an env base url: rc $rc"
+cfg "$work/k2.yml" "$REMOTE_EMBED" "$LOCAL_EMBED" https://openrouter.ai/api/v1 salus
 env QMD_OPENAI_BASE_URL=http://localhost:9/v1 node "$gate" "$work/k2.yml" 2>"$work/err"; rc=$?
-[ "$rc" -eq 3 ] || fail "(18c) a salus file naming Jina must not be rescued by a loopback env base url: expected rc 3, got $rc"
+[ "$rc" -eq 3 ] || fail "(18c) a salus file naming a remote model must not be rescued by a loopback env base url: expected rc 3, got $rc"
 
 command -v sqlite3 >/dev/null 2>&1 || fail "(19) sqlite3 is required for this suite"
 sqlite3 "$work/db.sqlite" "CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('salus',1);"
@@ -502,7 +502,7 @@ sqlite3 "$work/cache/qmd/index.sqlite" "CREATE TABLE documents(collection TEXT, 
 cp "$work/c.yml" "$work/cfg/index.yml"
 rm -f "$work/started"
 launch index; rc=$?
-[ "$rc" -eq 1 ] || fail "(21) Jina config over a DB with active salus docs: expected rc 1, got $rc"
+[ "$rc" -eq 1 ] || fail "(21) remote config over a DB with active salus docs: expected rc 1, got $rc"
 [ ! -e "$work/started" ] || fail "(21) launcher STARTED qmd over a DB holding salus documents"
 grep -q 'salus' "$work/err" || fail "(21) the launcher refusal must name salus"
 rm -f "$work/cache/qmd/index.sqlite"
@@ -556,13 +556,6 @@ launch_key; rc=$?
 [ "$rc" -eq 1 ] || fail "(44) OpenAI: (mixed case) model on a salus index: expected rc 1, got $rc: $(cat "$work/err")"
 [ ! -e "$work/started" ] || fail "(44) launcher STARTED qmd on a mixed-case remote salus config"
 rm -f "$work/daemon.env"
-
-cfg "$work/cfg/index.yml" "$JINA_EMBED" "$JINA_RERANK" https://api.jina.ai/v1 himmel
-for jv in JINA_API_KEY JINA_API; do
-  launch_key "$jv=jina-session-secret-10"; rc=$?
-  [ "$rc" -eq 1 ] || fail "(45) $jv only in the session env: expected rc 1, got $rc: $(cat "$work/err")"
-  [ ! -e "$work/started" ] || fail "(45) launcher started a Jina daemon on a session-env $jv"
-done
 
 cp "$work/or1.yml" "$work/cfg/index.yml"
 printf 'QMD_OPENAI_API_KEY=sk-file-secret-11\nQMD_OPENAI_PROVIDER=openrouter-fast_1.0\nQMD_OPENAI_EMBED_BATCH_SIZE=64\nQMD_OPENAI_EMBED_CONCURRENCY=8\nQMD_OPENAI_UNLISTED=leak\n' > "$work/daemon.env"; chmod 600 "$work/daemon.env"
@@ -638,7 +631,11 @@ cfg "$work/p1.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" https://openrouter.ai/api/v1 hi
 cfg "$work/p2.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" https://OpenRouter.AI/api/v1 himmel
 [ "$(prov "$work/p2.yml")" = openrouter ] || fail "(48b) an uppercase OpenRouter host: expected 'openrouter'"
 cfg "$work/p3.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" https://api.jina.ai/v1 himmel
-[ "$(prov "$work/p3.yml")" = jina ] || fail "(48c) jina base URL: expected 'jina'"
+[ "$(prov "$work/p3.yml")" = api.jina.ai-unrecognised ] || fail "(48c) a Jina base URL is no known provider"
+cfg "$work/p3.yml" openai:jina-embeddings-v3 "$LOCAL_EMBED" https://api.jina.ai/v1 himmel
+run_gate "$work/p3.yml"; rc=$?
+[ "$rc" -eq 3 ] || fail "(48c) Jina is refused, also for what OpenRouter may receive: expected rc 3, got $rc"
+grep -q 'not a recognised provider' "$work/err" || fail "(48c) the refusal must say why: $(cat "$work/err")"
 cfg "$work/p4.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" https://openrouter.ai./api/v1 himmel
 case "$(prov "$work/p4.yml")" in *-unrecognised) ;; *) fail "(48d) a trailing-dot OpenRouter host is not openrouter: expected an '-unrecognised' provider" ;; esac
 cfg "$work/p5.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" - himmel
@@ -646,10 +643,10 @@ cfg "$work/p5.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" - himmel
 [ "$(QMD_OPENAI_BASE_URL=https://openrouter.ai/api/v1 node "$gate" --provider "$work/p5.yml" 2>/dev/null)" = openrouter ] || fail "(48f) the QMD_OPENAI_BASE_URL fallback: expected 'openrouter'"
 cfg "$work/p6.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" http://localhost:8080/v1 himmel
 [ "$(prov "$work/p6.yml")" = local ] || fail "(48g) a loopback base URL: expected 'local'"
-printf 'collections:\n  himmel:\n    path: /nonexistent/himmel\nmodels:\n  embed: %s\n  openai_base_url: https://openrouter.ai/api/v1\n\f\n  openai_base_url: https://api.jina.ai/v1\n' "$LOCAL_EMBED" > "$work/p7.yml"
-[ "$(prov "$work/p7.yml")" = jina ] || fail "(48h) a form-feed line inside models: must not end the section: expected 'jina'"
-printf '\357\273\277models:\n  embed: %s\n  openai_base_url: https://api.jina.ai/v1\n' "$LOCAL_EMBED" > "$work/p8.yml"
-[ "$(prov "$work/p8.yml")" = jina ] || fail "(48i) a BOM before models: is stripped: expected 'jina'"
+printf 'collections:\n  himmel:\n    path: /nonexistent/himmel\nmodels:\n  embed: %s\n  openai_base_url: https://openrouter.ai/api/v1\n\f\n  openai_base_url: http://localhost:8080/v1\n' "$LOCAL_EMBED" > "$work/p7.yml"
+[ "$(prov "$work/p7.yml")" = local ] || fail "(48h) a form-feed line inside models: must not end the section: expected 'local'"
+printf '\357\273\277models:\n  embed: %s\n  openai_base_url: https://openrouter.ai/api/v1\n' "$LOCAL_EMBED" > "$work/p8.yml"
+[ "$(prov "$work/p8.yml")" = openrouter ] || fail "(48i) a BOM before models: is stripped: expected 'openrouter'"
 prov "$work/missing.yml" >/dev/null; rc=$?
 [ "$rc" -eq 2 ] || fail "(48j) an unreadable config: expected rc 2, got $rc"
 

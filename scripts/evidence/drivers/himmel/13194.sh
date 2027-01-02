@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Uninstall removes the folders Himmel made once they are empty, and keeps a folder that holds a file of the user's.
 # verify: fix
-# mutate: scripts/uninstall.sh::  remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+# mutate: scripts/uninstall.sh::remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
 # not-shown: the caches under the user's own settings folder, and the full run on a fresh machine (https://github.com/yotamleo-org/Himmel)
 set -u
 

@@ -38,7 +38,11 @@ esac
 STUB
 chmod +x "$scratch/bin/gh"
 
-url=$(git -C "$PWD" config --local --get remote.origin.url) || url=https://github.com/test/test.git
+url=$(git -C "$PWD" config --local --get remote.origin.url) || url=""
+case "$url" in
+    https://github.com/* | ssh://git@github.com/* | git@github.com:*) ;;
+    *) url=https://github.com/test/test.git ;;
+esac
 
 (
     cd "$scratch/repo" || exit 1

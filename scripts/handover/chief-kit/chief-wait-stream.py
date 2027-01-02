@@ -371,7 +371,7 @@ class Supervisor:
     def prepare(self):
         if os.getenv('CHIEF_WAIT_STREAM_NO_WORKER_WAKES_OK') != '1':
             return self.refuse('no-worker-wakes: the stream waiter prints no WAKE worker-doc-missing, '
-                               'worker-ready, worker-blocked or worker-finding line; arm the '
+                               'worker-blocked or worker-finding line; arm the '
                                'one-shot waiter instead: drop --stream and --since', 2)
         if '--workers' in self.pairs:
             return self.refuse('workers', 2)
