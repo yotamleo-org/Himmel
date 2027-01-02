@@ -720,7 +720,7 @@ EOF
   git -C "$FV" mv moving.md moved.md
   printf 'x %s\n' "$tok" >>"$FV/moved.md"
   if git -C "$FV" add -- moved.md &&
-      git -C "$FV" diff --cached --name-status -M | grep -Eq '^R[0-9]+[[:space:]]moving\.md[[:space:]]moved\.md$'; then
+      grep -Eq '^R[0-9]+[[:space:]]moving\.md[[:space:]]moved\.md$' < <(git -C "$FV" diff --cached --name-status -M); then
     pass "S36 Git still sees a rename after the edit"
   else
     fail "S36 fixture" "expected a staged rename from moving.md to moved.md"
