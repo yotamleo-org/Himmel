@@ -46,9 +46,9 @@ main:has(.w21-setup){padding:0}:root:has(.w21-setup){scroll-padding:81px 0 97px}
 .opt{display:grid;grid-template-columns:var(--in) minmax(0,1fr) auto;align-items:baseline;border-top:1px solid var(--rule);padding:14px 0;cursor:pointer}
 .opt b{font-weight:400}.opt:has(input:checked) b{font-weight:600}.opt .logo{display:inline-block;margin:-3px 10px 0 0;vertical-align:middle}
 .opt small,.opt em{color:var(--muted);font-size:var(--small);font-style:normal}.opt small{grid-column:2/4;line-height:24px;overflow-wrap:anywhere}.opt em{line-height:24px;text-align:right}
-.set-body{display:contents;border:0}
-.set-body:disabled :is(h3,b,p,.btn,input){color:var(--muted)}.w21-status .set .set-body:disabled .btn{border-color:var(--rule)}
-.set-body:disabled .opt{cursor:default}
+.set-body{display:contents}
+.set-body[data-off] :is(h3,b,p,input){color:var(--muted)}
+.set-body[data-off] .opt:not(.thing){cursor:default}
 .show{border:1px solid var(--rule);padding:0;margin-top:16px;cursor:default;border-radius:var(--r2);overflow:hidden;background:var(--surface);font-size:var(--type);line-height:var(--row)}
 .show-top{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--rule);padding:8px 20px;font-weight:600}
 .show-does{margin-top:16px;color:var(--muted);overflow-wrap:anywhere}
@@ -68,7 +68,7 @@ main:has(.w21-setup){padding:0}:root:has(.w21-setup){scroll-padding:81px 0 97px}
 .w21-status .set .btn[data-variant=primary]{font-weight:600}.w21-status .set .btn:disabled{border-color:transparent;background:color-mix(in srgb,var(--rule) 60%,var(--bg));color:color-mix(in srgb,var(--muted) 80%,var(--bg));opacity:1}
 .w21-status .set .btn[data-variant=link]{height:auto;border:0;padding:0;background:none;color:var(--accent);font-weight:400;text-underline-offset:4px}
 .w21-status .set .input:is([type=text],[type=password]){flex:1;min-width:0;width:100%;border:1px solid var(--rule-strong);padding:0 14px;background:var(--surface);color:var(--ink);font-family:var(--font-mono)}
-.w21-status .set .input:disabled,.set-body:disabled .btn{opacity:.55}.ask>header .btn{margin-block:-8px}
+.w21-status .set .input:disabled{opacity:.55}.ask>header .btn{margin-block:-8px}
 .w21-status .set .opt .input{align-self:start;width:20px;height:20px;margin:calc((var(--row) - 20px)/2) 0 0 2px;border:1.5px solid var(--rule-strong);background-color:var(--surface);cursor:inherit}.w21-status .set .opt:hover .input:not(:disabled){border-color:var(--accent)}
 .w21-status .set .opt .input[type=radio]{border-radius:50%}.w21-status .set .opt .input[type=checkbox]{display:grid;place-items:center;border-radius:5px}.w21-status .set .opt .input:checked{border-color:var(--accent);background-color:var(--accent)}
 .w21-status .set .opt .input[type=radio]:checked::before{width:8px;height:8px;background:var(--accent-ink)}.w21-status .set .opt .input[type=checkbox]:checked::after{width:14px;height:14px;background:var(--accent-ink);mask-size:14px}

@@ -82,12 +82,12 @@ function list(model, ui, items, is, last, unfolded) {
     <li><a href="#/config">${DIALS}<b>All other settings</b><small>Keys, reviewers, folders</small></a></li></ul></nav>`;
 }
 
-function question(model, ui, item, row) {
+function question(model, ui, item, row, off) {
   const p = model.project, { path, title, help, options } = row.page, face = FACES[item.name] ?? {}, is = shown(row, p, ui.changes), fixed = p !== null && !row.perProject;
   const others = p === null ? model.projects.filter((x) => shownOwn(model, ui, x, path)) : [];
   const whom = p === null ? (others.length ? `All projects except ${others.length > 2 ? others.length : others.join(", ")}` : "All projects") : is.own ? `Only ${p}` : fixed ? "All projects" : AS_ALL;
   const offered = face.power === path ? options.filter((o) => o.value !== "off") : options;
-  const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed ? " disabled" : ""}>
+  const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed || off ? " disabled" : ""}>
     <b>${logo(o.logo)}${esc(o.label)}</b>${o.value === row.page.default ? "<em>default</em>" : ""}<small>${esc([o.help, o.ask, o.blocked].filter(Boolean).join(" "))}</small></label>`).join("");
   const body = offered.length === 1 ? `<p>${esc(offered[0].help)}</p>` : `${help && !face.lead ? `<p>${esc(help)}</p>` : ""}<div class="rows" role="radiogroup" aria-label="${esc(title)}">${rows}</div>`;
   const same = is.own ? button("Same as all projects again", `same:${path}`, "link") : "";
@@ -135,10 +135,12 @@ function powerOf(item, row, on, fixed) {
   return typeof item?.power === "boolean" ? powerSwitch(`data-luna-power="${esc(item.name)}"`, item.power) : "";
 }
 
-function bodyOf(model, ui, item, row, on) {
-  const main = (inside, off) => `<div class="set-main"><fieldset class="set-body"${off ? " disabled" : ""}>${inside}</fieldset></div>`;
-  if (item.main) return main(item.main, item.power === false && !item.open) + item.side;
-  return main(item.rows.map((r) => question(model, ui, item, r)).join(""), row && !on) + (FACES[item.name]?.example?.(row && shown(row, model.project, ui.changes).value) ?? "");
+function bodyOf(model, ui, item, row, off) {
+  if (item.main) {
+    const shut = item.power === false && !item.open;
+    return `<div class="set-main"><fieldset class="set-body"${shut ? " data-off disabled" : ""}>${item.main}</fieldset></div>${item.side}`;
+  }
+  return `<div class="set-main"><div class="set-body"${off ? " data-off" : ""}>${item.rows.map((r) => question(model, ui, item, r, off)).join("")}</div></div>${FACES[item.name]?.example?.(row && shown(row, model.project, ui.changes).value) ?? ""}`;
 }
 
 /** The whole page as text. model: the answer of /api/settings; history: {rows} or null while it loads. */
@@ -148,7 +150,7 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
   const items = itemsOf(model, extra), p = model.project, past = ui.section === "history", item = past ? null : items.find((i) => i.id === ui.section) ?? items[0];
   const face = FACES[item?.name] ?? {}, powerRow = item?.rows?.find((r) => r.path === face.power), on = powerRow && shown(powerRow, p, ui.changes).value !== "off";
   const fixed = p !== null && !model.rows.some((r) => r.perProject);
-  const body = past ? historyPage(model, ui, history) : bodyOf(model, ui, item, powerRow, on);
+  const body = past ? historyPage(model, ui, history) : bodyOf(model, ui, item, powerRow, powerRow && !on);
   return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, lastSaved(history), unfolded)}
     <a class="set-back" href="${esc(addressOf("", p))}">‹ All settings</a>
     <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerOf(item, powerRow, on, fixed)}</div>
