@@ -868,10 +868,7 @@ document.addEventListener("change", (e) => {
     luna.load(settingsUi.project);
     return void loadSettings();
   }
-  if (luna.change(e.target)) {
-    const { id, name, value } = e.target;
-    return void document.querySelector(id ? `#${id}` : `input[name="${name}"][value="${CSS.escape(value)}"]`)?.focus({ preventScroll: true });
-  }
+  if (luna.change(e.target)) return;
   if (e.target.dataset.setting) {
     settingsUi.open = !!document.querySelector(".save details[open]");
     Object.assign(settingsUi, { results: null, error: null, undo: null }).draft[e.target.dataset.setting] = e.target.value;

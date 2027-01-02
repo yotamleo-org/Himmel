@@ -66,6 +66,8 @@ export function lunaPage({ get, post, paint, every = RUNS_EVERY_MS }) {
       status = {};
       if (input.id === "luna-dir") void take(c.dir.trim());
       else paint();
+      const { id, name, value } = input;
+      document.querySelector(id ? `#${id}` : `input[name="${name}"][value="${CSS.escape(value)}"]`)?.focus({ preventScroll: true });
       return true;
     },
     flip(id, value) {
