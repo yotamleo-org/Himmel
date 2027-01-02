@@ -253,7 +253,7 @@ test("the report read at the start of the service is masked in the cache file be
   const text = readFileSync(join(feeds, saved()[0]), "utf8");
   expect(text).toContain("stub-row-one");
   expect(text).not.toContain(kr);
-}, 20_000);
+});
 
 test("a secret the Setup page stores is masked from the next report, not after the reused list expires", async () => {
   const kr = "kr-only-" + "q7x2".repeat(2);
