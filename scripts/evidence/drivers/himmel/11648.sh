@@ -11,7 +11,7 @@ ROOT="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 cd "$ROOT" || fail "no checkout"
 
 suites=(scripts/jira/src/commands/release.test.ts)
-for n in engine operator-acts release-state repair-command request-queue rm-run rule-apply spec-sign; do
+for n in engine operator-acts release-state repair-command request-queue rm-run rule-apply; do
     suites+=("scripts/jira/src/release/$n.test.ts")
 done
 

@@ -228,7 +228,6 @@ T3 Code that you open and type in yourself counts as your own.
 | `bridge.whisper.modelPath` | Part of `bridge.whisper`. | text | not set |
 | `jira.sectorAreas` | Your own list of areas, once you change the recommended ones. | a list of texts with `--json` | not set |
 | `policy.peer_taint_scope` | Which sessions the peer-taint gate binds. | `off`, `all`, or a list of projects with `--json` | not set |
-| `policy.specSignerPolicy` | Who signs routine specs: chief-default, explicit-only or always-operator. | `chief-default`, `explicit-only`, `always-operator` | not set |
 | `t3` | T3 Code instance settings. | an object with `--json`, or one entry as `t3.<name>` | see its parts |
 | `t3.instance_allowlist` | Part of `t3`. | a list of texts with `--json` | not set |
 | `t3.instance_narrow` | Part of `t3`. | a list of texts with `--json` | not set |

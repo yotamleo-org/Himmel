@@ -175,7 +175,6 @@ export type CappedLedgerProof = {
   schema: 2; reader_version: 2; mode: 'capped-carry-ledger'; anchor: string; keys: string[]; epoch: number;
   spec: FilePin; plan: FilePin; returns: [ReturnPin, ReturnPin]; pins: LedgerEvidencePin[]; carried: Carried[];
 };
-export type AnyCappedProof = CappedFoldProof | CappedLedgerProof;
 
 function proofAssert(ok: unknown): asserts ok {
   if (!ok) throw new Error('invalid capped-fold proof');
@@ -340,12 +339,6 @@ export function validateCappedLedgerProofShape(value: unknown): CappedLedgerProo
   return value as CappedLedgerProof;
 }
 
-export function validateCappedProofShape(value: unknown): AnyCappedProof {
-  const schema = value !== null && typeof value === 'object' ? (value as Record<string, unknown>).schema : undefined;
-  proofAssert(schema === 1 || schema === 2);
-  return schema === 1 ? validateCappedFoldProofShape(value) : validateCappedLedgerProofShape(value);
-}
-
 const ANNOTATION_MAX = 200;
 export const FRONT_MATTER = /^---\n([\s\S]*?)\n---(?:\n|$)/;
 const TICKET_ITEM = /^([A-Z][A-Z0-9]*-[0-9]+)[ \t]*(?:\(([^()]*)\))?$/;
@@ -393,17 +386,6 @@ export const FINDING_ID = '[A-Za-z][\\w.-]*';
 export const FINDING_LINE = new RegExp(`^[-*] \\*\\*(${FINDING_ID})\\*\\* \\(([^)]*)\\)`);
 export const FINDING_SEVERITIES = ['major', 'medium', 'minor'] as const;
 export const findingTags = (parenthetical: string): string[] => parenthetical.replace(/`[^`]*(`|$)/g, '').split(';').map(s => s.trim());
-
-export function findingIds(text: string): string[] {
-  const ids: string[] = [];
-  for (const line of text.split('\n')) {
-    const m = FINDING_LINE.exec(line);
-    if (!m || !(FINDING_SEVERITIES as readonly string[]).includes(findingTags(m[2])[0])) continue;
-    if (ids.includes(m[1])) throw new Error(`duplicate ${m[1]}`);
-    ids.push(m[1]);
-  }
-  return ids;
-}
 
 const DISPOSITION_WORD = '(?:fixed|ASSUMPTION|ceiling|ponytail|deferred)';
 const LEGACY_LINE = /^\s*[-*]\s+R(\d+):\s+(fixed|ASSUMPTION|ceiling|ponytail|deferred → [A-Z][A-Z0-9]+-\d+)\b/;
