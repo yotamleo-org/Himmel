@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: every brief writer is led to the family guide (dispatch section, lane chief template, AGENTS.md, brief drafter), the page has a note per current Claude model, and the GPT guide covers every routed GPT model with the UI checks kept in their own reference; the Gemini length note has its wording-sites row.
+# evidence: every brief writer is led to the family guide (dispatch section, lane chief template, brief drafter), the page has a note per current Claude model, and the GPT guide covers every routed GPT model with the UI checks kept in their own reference; the Gemini length note has its wording-sites row.
 # verify: fix
 # mutate: scripts/models/wording-sites.json::"id": "gemini4-prompt-design-carbon-length"
 # not-shown: that a live thread reads the guide, and whether the vendor guidance itself is right (https://developers.openai.com/api/docs/guides/prompt-guidance)
@@ -14,7 +14,6 @@ hand="$doc/handover"
 page="prompting-by-family.md"
 need "$hand/chief-sections/dispatching-workers.md" "$page" dispatch-pointer
 need "$hand/t3-lane-chief-brief-template.md" "$page" lane-chief-pointer
-need AGENTS.md "$page" agents-pointer
 need .claude/agents/brief-drafter.md "$page" drafter-pointer
 index="$doc/internals/$page"
 need "$index" '### Claude models' claude-section

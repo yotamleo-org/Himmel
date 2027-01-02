@@ -29,6 +29,8 @@ sys.exit(0 if found else 1)
 PY
 
 cd "$w/tree" || fail "no scratch tree."
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+{ git init -q . && git add -A; } >/dev/null 2>&1 || fail "the copy could not be made a git repository."
 bad=""
 if bash scripts/docs/gen-tooling-catalog.sh --check >/dev/null 2>&1; then
     echo "2. tooling catalog: current"
