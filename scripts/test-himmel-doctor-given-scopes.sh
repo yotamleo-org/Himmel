@@ -117,7 +117,8 @@ has "d: the operator keys are INFO, ARMAUTOMERGE marked live" "$out" "ARMAUTOMER
 has "d: a station env key is listed as an item" "$out" "himmel entry at user scope: station-env-keys"
 shipped=$(jq -r '.plugins[0].name' "$repo_root/marketplace/.claude-plugin/marketplace.json") || fail "d: cannot read the plugin list"
 user_wide() {
-  jq --arg p "$1@himmel" '.enabledPlugins = {($p): true}' "$HOME/.claude/settings.json" > "$work/user.json" && mv "$work/user.json" "$HOME/.claude/settings.json" || fail "d: cannot write the user fixture"
+  jq --arg p "$1@himmel" '.enabledPlugins = {($p): true}' "$HOME/.claude/settings.json" > "$work/user.json" || fail "d: cannot write the user fixture"
+  mv "$work/user.json" "$HOME/.claude/settings.json" || fail "d: cannot write the user fixture"
   mkdir -p "$work/answers"
   printf '{"scope":"%s"}\n' "$2" > "$work/answers/install-profile.json"
   out=$(HIMMELCTL_CACHE_DIR="$work/answers" doc "$listed" C133) || fail "d: C133 exited non-zero: $out"

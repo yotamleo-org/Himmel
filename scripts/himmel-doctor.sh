@@ -3354,8 +3354,7 @@ check_c72_design_mcp_auth() {
     fi
 }
 
-# The release its maker offers now, only for a program whose maker publishes that number.
-_c73_newest() {
+_c73_newest_release_of_maker() {
     case "${1##*/}" in
         coderabbit|cr) curl -fsS --max-time 10 https://cli.coderabbit.ai/releases/latest/VERSION 2>/dev/null | tr -d '[:space:]' ;;
     esac
@@ -3384,7 +3383,7 @@ check_c73_bun_compiled() {
                     snoozed=$((snoozed+1))
                     continue
                 fi
-                newest="$(_c73_newest "$f")"
+                newest="$(_c73_newest_release_of_maker "$f")"
                 if [ -n "$newest" ] && have="$("$f" --version 2>/dev/null </dev/null)" && [ "$have" = "$newest" ]; then
                     emit INFO C73-bun-compiled "$f embeds Bun $emb, older than .bun-version $pin; $have is the newest release its maker offers, so there is nothing to update yet"
                     snoozed=$((snoozed+1))
