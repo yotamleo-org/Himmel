@@ -143,6 +143,7 @@ mkdir -p "$fx/step/scripts/ci"
 awk '/^      - name: Choose the tests of the changed files$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$wf" | sed 's/^          //' > "$fx/pick-step"
 echo cat > "$fx/step/scripts/ci/pick-tests.sh"
 echo : > "$fx/step/scripts/ci/pick-parts.sh"
+cp "$here/touched.sh" "$fx/step/scripts/ci/"
 cat > "$fx/step/scripts/ci/check-phase-program.sh" <<'STUB'
 [ "$1" = same ]
 STUB

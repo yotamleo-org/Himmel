@@ -1192,7 +1192,6 @@
         "core.yml:test",
         "core.yml:packages",
         "core.yml:build",
-        "core.yml:release",
         "pr.yml:lint",
         "pr.yml:pick",
         "pr.yml:go",
