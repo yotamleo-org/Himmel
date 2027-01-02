@@ -36,6 +36,8 @@ the decisions that wait for you at the top.
   project uses.
 - It merges only when you said so or the rules of your project do. Otherwise
   each finished change waits for you as a pull request or a branch.
+- Choose a strong model for it. In our tries Claude Sonnet 5.6 and GPT-6.2 Sol
+  waited for the yes; the smaller GPT-6.1 Terra started without it.
 - Your computer has to stay on and T3 Code has to keep running.
 - Say "stop" in the thread, and it starts no new ticket.
 
