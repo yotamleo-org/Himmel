@@ -119,13 +119,13 @@ class Scan:
                             sha = object_id(row)
                             try:
                                 raw = git("cat-file", "blob", sha)
-                            except ValueError:
+                            except ValueError as err:
                                 obj = api(REPO + "git/blobs/" + sha)
                                 if object_id(obj) != sha or obj["encoding"] != "base64":
-                                    raise ValueError
+                                    raise ValueError from err
                                 raw = base64.b64decode("".join(obj["content"].split()), validate=True)
                                 if len(raw) != obj["size"]:
-                                    raise ValueError
+                                    raise ValueError from err
                             if b"\0" not in raw:
                                 self.check(name + " blob " + sha, raw.decode(errors="replace"))
                     else:

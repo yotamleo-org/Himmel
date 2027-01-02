@@ -1,5 +1,5 @@
 // thin DOM glue. All markup comes from render.js.
-import { renderInventory, renderTriage, renderHeader, renderProbe, reviewGateDraft } from "/render.js";
+import { renderInventory, renderHeader, renderProbe, reviewGateDraft } from "/render.js";
 import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "/health.js";
 import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
 import { renderCost, sizeBars } from "/cost.js";
