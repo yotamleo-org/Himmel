@@ -1666,7 +1666,6 @@ scripts/history/test-prune-history-copy.sh	4
 scripts/history/test-transcript-archive-cadence.sh	17
 scripts/history/test-transcript-archive.sh	6
 scripts/hooks/lib/test-path-forms.sh	0
-scripts/hooks/test-block-bare-qmd-query.sh	0
 scripts/hooks/test-block-destructive-build-folders.sh	13
 scripts/hooks/test-block-whole-disk-search.sh	5
 scripts/hooks/test-chain-exit-contract.sh	0
@@ -1706,7 +1705,6 @@ scripts/lib/test-himmel-secrets-helpers.sh	17
 scripts/lib/test-himmel-secrets-op.sh	1
 scripts/lib/test-interaction-gate.sh	1
 scripts/lib/test-js-tests-end.sh	4
-scripts/lib/test-judge-heredoc.sh	0
 scripts/lib/test-kill-tree.sh	3
 scripts/lib/test-look-timeout.sh	12
 scripts/lib/test-luna-upgrade-skill-vm.sh	1

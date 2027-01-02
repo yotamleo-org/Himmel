@@ -13,13 +13,10 @@
 # `bash <anchor>/scripts/handover/merge-on-green.sh`: it matches the generated
 # `Bash(bash <anchor>/scripts/handover/merge-on-green.sh:*)` rule as plain text.
 # The relative spelling `bash scripts/handover/merge-on-green.sh` from a
-# worktree root is admitted by guard-pr-check-literal.sh when this copy equals
-# the anchor's or, on a branch behind main that never touched it, its
-# merge-base's, and it hands off to the anchor's own copy on a relative entry.
+# worktree root hands off to the anchor's own copy.
 # The spelling that goes through the HIMMEL_REPO variable carries a shell
 # expansion, so no allow rule can match it and the auto-mode classifier decides
-# it run to run; guard-pr-check-literal.sh refuses that spelling in himmel
-# sessions and prints the literal — never a raw
+# it run to run. Never a raw
 # `gh pr merge` (still classifier-blocked) and never a permission widening.
 # It merges ONLY on: opt-in (ARMAUTOMERGE=1) AND a PRIVATE github repo
 # — or, the ONE configured public origin, live-verified under

@@ -391,8 +391,7 @@ The five seams above are registered in scripts/chokepoints.json, and so is the b
 the installer on its own). Both scripts, `provider-instances.sh`, and `harness-links.sh` source
 `scripts/lib/chokepoint-seam-guard.sh` before any seam read: on the anchor checkout, in a session with a
 Claude ancestor or a Claude Code marker, a seam that differs from the session's launch environment exits
-96, however it is spelled, and a copy without the lib exits 96 too. The hook layer
-(`block-chokepoint-env-prefix.sh`) also denies the typed `T3_AP_BACKSTOP=x bash scripts/t3/…` form.
+96, however it is spelled, and a copy without the lib exits 96 too.
 `scripts/t3/harness-links.sh` registers `T3_HL_REGISTRY`, `T3_HL_MANIFEST`, `T3_HL_APPROVED_SCOPE` and
 `HIMMEL_PRIMARY_ROOT`.
 

@@ -503,10 +503,9 @@ The PreToolUse matchers of `.claude/settings.json` (the inventory; a shared
 guardrail appears under several `--chain` matchers) wire the guardrail
 scripts that fire BEFORE Claude executes tool calls. Among them:
 `auto-approve-safe-bash.sh`, `check-cr-marker-on-pr-create.sh`,
-`block-jira-compound-write.sh`, `block-tail-pipe-on-gates.sh`,
+`block-jira-compound-write.sh`,
 `block-read-secrets.sh`, `block-destructive-commands.sh`,
-`block-git-stash.sh`, `block-rogue-claude-schedule.sh`,
-`block-chokepoint-env-prefix.sh`, `require-quiet-run.sh`,
+`block-git-stash.sh`,
 `block-edit-on-main.sh`,
 `orchestrator-inline-guard.sh`, `block-backend-tier.sh`, `mcp-policy.sh`, and
 `auto-arm-on-cap.sh`. Most BLOCK risky operations;
@@ -824,7 +823,7 @@ own hooks keep their entries.
 - **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
   entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
   trap stands and the entry timeout refuse the call. It did not run. Send it
-  once more, then tell the chief. `guard-identical-denied-retry` does not count such a refusal. Claude Code says
+  once more, then tell the chief. Claude Code says
   `failed; blocking because onFailure is "block"`, Codex says `PreToolUse hook failed. This hook is
   configured to block continuation on failure.`; himmel cannot set these texts.
 - **Older versions.** Claude Code has the field since 2.1.295, Codex since 0.173.0
@@ -1153,20 +1152,8 @@ Out-of-Place Publication and so parked the worker. Guards:
   regular, not a symlink. It hashes unfiltered to the same blob as both the
   anchor's working-tree copy and `refs/heads/main`'s, and the anchor is on
   `refs/heads/main`. The script sources nothing, so that one file is every
-  byte it runs. The check happens at match time only (TOCTOU, as in
-  `guard-pr-check-literal.sh`). The docs-audit lane's `origin/main..<head>`
+  byte it runs. The check happens at match time only (TOCTOU). The docs-audit lane's `origin/main..<head>`
   range is not accepted.
-
-**In practice, spell the `--check` submission with the `/`-rooted anchor path
-(`bash "<himmel_dir>/scripts/cr/impacted-suites.sh" --check … <<'IMPACTED_EOF'`),
-never the bare relative one.** This grant sits in
-`auto-approve-safe-bash.sh` and covers both spellings, but
-`guard-pr-check-literal.sh` runs in the same PreToolUse chain and denies the
-relative spelling of the heredoc form at its own "one simple command" check —
-a heredoc carries a `<` and a newline, so `bash scripts/cr/impacted-suites.sh
---check <sha>..<sha> <<'IMPACTED_EOF' …` is refused there before this grant is
-ever reached, parking the worker. The no-heredoc listing command
-(`bash <path> <40hex>..<40hex>`) has no heredoc and is not affected either way.
 
 It fails toward a prompt, never toward approval. Spec:
 `scripts/hooks/test-auto-approve-safe-bash.sh`.
@@ -1745,31 +1732,6 @@ expansion, so that `$(…)` is masked too — a documented MISS (guidance forfei
 that shape), never a wrong block.
 Bypass: `JIRA_COMPOUND_WRITE_OK=1 claude` (launching shell).
 
-### `block-tail-pipe-on-gates.sh` — exit-code-swallowing pipeline deny
-
-Fires on Bash. Denies a pipeline whose FIRST stage INVOKES an exit-code-critical
-himmel gate (`clear-review-marker.sh`, `run-shell-tests.sh`, `check-ci.sh`,
-`merge-on-green.sh`, `pr-merge.sh`, `scripts/*/test-*.sh`) and whose LAST stage
-is `tail`/`head` — where `$?` is tail's status, not the gate's. A gate
-orchestrator recorded `CLEAR_RC=0` when `clear-review-marker.sh` had exited 16, so
-it believed the CR gate had cleared when it had not. Invocation is decided at
-COMMAND POSITION (leading `VAR=` assignments and a bounded launcher set are
-stepped over), so `grep -n x scripts/check-ci.sh | tail` — a READ of the gate
-script — passes. Intermediate stages are irrelevant; line continuations are
-folded first; the correct shape it prescribes is
-`<cmd> > <file> 2>&1; echo "RC=$?"; tail -80 <file>` (it also names
-`${PIPESTATUS[0]}`). Fails OPEN on anything unevaluable. Bypass: a **same-line**
-`# tail-pipe-ok: <reason>` marker — not an env
-prefix, which `block-chokepoint-env-prefix.sh` would itself deny.
-It also covers the trailing-segment shape: a gate followed by a later
-`;`/`&&`/`||`, newline or `&` segment anywhere in the command
-(`check-ci.sh 12; echo done`) is denied too — a gate must be the final segment so
-the task exit status is the gate's. Allowed: gate last, gate then only a
-redirect, the next segment being an `echo`/`printf`/`exit` that reads `$?` or
-`${PIPESTATUS[`, later gates joined by `&&`, `gate || exit 1`, and a gate used as
-an `if`/`while` condition. A gate inside a `bash -c`/`eval` payload is not
-covered yet.
-
 ### `block-new-comment-edit.sh` — edit-time new-comment check
 
 Fires on `Edit|Write|MultiEdit` (it sits in the `Edit|Write|MultiEdit|NotebookEdit` chain
@@ -2264,10 +2226,10 @@ every other `TOK=0` fallback in this file.
 
 **The Bash arm tokenizes.** A Bash command is split
 by a quote-aware, segment-wise tokenizer — canonical in
-`scripts/hooks/lib/shell-tokenize.sh`, inlined byte-for-byte into this hook and
-`guard-pr-check-literal.sh` (hook-integrity pins launched hooks, not sourced
-libs, so neither sources it; `scripts/hooks/test-shell-tokenize.sh` fails on
-drift and its `--sync` mode rewrites both copies). A quoted `|`, `;` or `>` is
+`scripts/hooks/lib/shell-tokenize.sh`, inlined byte-for-byte into this hook
+(hook-integrity pins launched hooks, not sourced
+libs, so it does not source it; `scripts/hooks/test-shell-tokenize.sh` fails on
+drift and its `--sync` mode rewrites the copy). A quoted `|`, `;` or `>` is
 data, and `2>&1` is a redirect. Rule 1 then allows a chain (`;`, `&&`, `||`,
 `|`, newline) in which every segment is an assignment or one allowlisted read,
 and denies on a substitution, subshell, background `&`, `tee`, `<>`, an output
@@ -2699,32 +2661,6 @@ The brief-level twin is `STASH_BAN_LINE` in the lane worker prompts. Fails
 CLOSED on missing `jq` or malformed JSON. Bypass: `GIT_STASH_OK=1` (launching
 shell, session-sticky). Spec: `scripts/hooks/test-block-git-stash.sh`.
 
-### `block-bare-qmd-query.sh` — unbounded qmd search verbs
-
-Fires on Bash. The qmd launcher is a node trampoline that forwards no signals,
-so a `timeout N qmd query …` kills node and orphans the bun child; five such
-orphans ran at ~99 % CPU for ~15 h. Refuses `qmd query|search|vsearch` at
-COMMAND POSITION (the `block-git-stash.sh` grammar, widened to wrappers such as
-`timeout`, `env`, `nice`, `setsid`, `xargs`, `sh -c` and a `bun`/`node`/`npx`
-runtime prefix, and stepping over global options before the verb). The match
-also runs over the command's words after bash quote removal, so
-`qmd "qu"ery`, `qmd $'query'`, `qmd \query` and `q"md" query` are refused while
-`qmd "query"" notes"` (one non-verb word) passes. An unknown `$'\X'` escape is
-read as zsh reads it (`X`, since the Bash tool may run zsh); a verb held in a variable is
-still a miss. Other verbs
-(`status`, `update`, `embed`, `get`) and non-command-position text
-(`grep 'qmd query' log`) pass. The deny names the bounded replacement,
-`bash scripts/lib/qmd-bounded.sh <verb> …` (deadline `$QMD_TIMEOUT_SECS`, else
-300 s, killing the whole process group), or the `mcp__qmd__query` tool. A plain
-`timeout` is not enough: the qmd launcher passes no signal on to the `bun` process it
-starts, so `timeout` ends the launcher and returns, and `bun`, which cannot react to the
-signal while it computes, runs on for hours. A
-must-run chain member in `run-hook-with-bash.js`: a starved run denies. Fails
-CLOSED on missing `jq` or malformed JSON.
-Bypass: `QMD_UNBOUNDED_OK=1` (launching shell).
-
-Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; exit 0 means the embedding call worked, 1 that the server started without `QMD_OPENAI_API_KEY` (restart it with the key), 2 that the probe could not tell. `QMD_MCP_URL` (default `http://localhost:8181/mcp`) names the server and `QMD_KEY_PROBE_TIMEOUT` (default 90 seconds) bounds the call. Spec: `scripts/lib/test-qmd-key-probe.sh`.
-
 ### `block-subagent-release-operator.sh`
 
 A member of the PreToolUse `Bash` chain. It denies an in-process subagent (a
@@ -2915,607 +2851,6 @@ the list is the one under the home folder, every `pass-on` and every
 thread (`thread-doc.sh set`), so that the chief is told its path after a
 compaction. A failed step is a warning that names the command; the entry
 stays written.
-
-### `block-bank-lift-writes.sh` — operator-only weekly budget override
-
-Fires on Bash and on `Edit|Write|MultiEdit|NotebookEdit` (Codex: Bash and the
-`apply_patch` envelope). The weekly budget override `~/.himmel/state/usage-lift.json`
-relaxes the 7-day subscription usage budget check while it is valid, so raising it is
-the operator's call. The hook refuses every agent write to that path —
-redirects (`>`, `>>`, `>|`, `&>`, `<>`), `tee`, `cp`/`mv`/`install`/`ln`/`rsync`
-as a destination, `dd of=`, `sed -i`, `touch`/`truncate`/`patch`, `-o`/`--output`
-options, editors, downloaders and interpreters handed the path, `find -exec`,
-`xargs`, and inline interpreter code (`python3 -c`, `perl -e`, `node -e`, a
-heredoc script) that names `usage-lift.json` or `usage-lift.sh` —
-under every spelling of the path: `~`, `$HOME`, `${HOME}`, `/home/<user>`,
-`~user`, relative from `~`, `~/.himmel` or `state/`, `.`/`..` segments, quote
-splits, backslashes, `$'…'`, globs, braces, case, symlinks (dangling too) and a
-`cd` before a relative name. A whole-directory write into `state/`, `.himmel/`
-or `~` is refused when its source could put a lift there (a lift-named, glob or
-`$var` source, a `dir/` or `dir/.` contents copy, `-T`, `ln -n`); copying an
-unrelated file in passes. It also refuses `usage-lift.sh set` (and the sourced
-`_usage_lift_cmd set`) under any launcher: `bash`/`sh`/direct/`source`/`.`,
-`env`/`timeout`/`nohup`/`command`/`exec`/`nice`/`sudo`/`xargs`, `-c` bodies,
-heredocs into a shell, a computed (`$(…)`, `$var`) subcommand or script word.
-Whole-command layer (judge J1874, runs FIRST): a reader can hand the lift
-path to a writer that never names it — `cp x $(jq -rn '"…/usage-lift.json"')`,
-`echo > "$(ls <lift>)"`, `ls <lift> | xargs cp x`. So when the command text
-names `usage-lift.json` or `usage-lift.sh` ANYWHERE — inside `$( )`, backticks,
-heredoc bodies and pipelines, after quote removal and `$'…'` decoding — the
-command passes only if EVERY clause at every depth (pipeline stages,
-substitution bodies, `-c` bodies, `&&`/`||`/`;` lists) is a reader under the
-limits below or `bash scripts/lib/usage-lift.sh show|clear` (also direct, the
-script word spelled literally, and only the repo's own copy — see the closed gaps
-below), AND no redirect writes anywhere but
-`/dev/null` (`>`, `>>`, `<>`, `>|`, `&>`, `&>>`; fd dups such as `2>&1` are
-fine). `xargs` is not a wrapper here, so any `xargs` clause denies; so does an
-assignment to a variable a reader or the loader obeys (`LESS*`, `RIPGREP_*`,
-`GREP_*`, `LD_*`, `DYLD_*`, `PATH`, `BASH_ENV`, `ENV`), and `less` with
-`-o`/`-O` (attached too), `--log-file` or a `+cmd`. A reader, wrapper
-(`env`, `sudo`, `timeout`, …) or `bash` word counts only when it is bare or
-exactly `/usr/bin/<name>` / `/bin/<name>`: `/tmp/cat`, `./cat`, `~/bin/less`
-or `/tmp/env cat` is whatever was planted there, so it denies (both layers).
-A lift-naming command the
-tokenizer cannot parse reliably (an unclosed quote or substitution, a
-heredoc delimiter whose quote does not close on its line) denies; a quoted
-delimiter with a space (`<<'END MARK'`, `<<"E F"`, `<<"E"' F'`) is read as
-one word, as bash does. Over-deny is accepted:
-`test -f <lift> && echo yes`, `cat <lift> > /tmp/copy`, `set -e; bash
-…/usage-lift.sh show`, a heredoc commit message naming the lift, and a
-write to any lift-NAMED file (`/tmp/x/usage-lift.json`) all deny; split the
-command, or put text in a file. Residual: a lift name obfuscated
-by a glob or brace inside a substitution does not trigger this layer.
-These gaps are closed:
-- **Repo-anchored script.** `usage-lift.sh show|clear` passes only when the
-  script word resolves (physically) to `<repo>/scripts/lib/usage-lift.sh` of
-  the checkout the hook runs from, or of one of its `.claude/worktrees/*`:
-  `scripts/lib/usage-lift.sh` or `./scripts/lib/usage-lift.sh` from that root
-  with no `cd` in the command, or an absolute / `~` / `$HOME` path. A planted
-  `/tmp/x/usage-lift.sh show`, a relative path from another cwd, or a
-  `worktrees/w1/../../..` escape denies. The script itself must be a regular
-  file, not a symlink, whose directory resolves physically to that checkout's
-  `scripts/lib`: a symlinked `scripts/lib` or `usage-lift.sh` pointing out of
-  the checkout denies, as does a path that does not resolve. A symlinked path
-  to the checkout itself still passes, since it resolves to the same root.
-- **`cp --parents` / `rsync -R` (`--relative`).** These recreate the source's
-  path under the destination, so the created path (destination + source,
-  rsync's `/./` marking the start) is judged: a glob-spelled
-  `.himmel/state/usage-l?ft.json` copied with `--parents` into `~` denies.
-- **Split names in inline code.** Interpreter / `sed e` code also matches once
-  quotes, `+`, commas, backticks and blanks are dropped, so
-  `"usage"+"-"+"lift"+".json"` and `"usa"+"ge-lift.sh"` deny; prose such as
-  `"usage-lift show"` does not (the joined form needs a separator before `sh`).
-- **Archive extraction.** `tar`/`gtar`/`bsdtar` extracting (`-x`, a bundled or
-  old-style `x`, `--extract`, `--get`; not `-O`/`--to-stdout`), `unzip` (not
-  `-l`/`-t`/`-v`/`-Z`/`-p`/`-c`) and `cpio -i`/`--extract` deny when the
-  destination (`-C`, `-C<dir>`, `--directory[=]`, `-d`, `-d<dir>`, `-D`) is
-  HOME, `~/.himmel` or its state dir — a member can be
-  `.himmel/state/usage-lift.json`. With no destination option the effective
-  cwd counts: the hook's cwd, or — with a directory-changing word in the
-  command — unknown, which denies (see Unproven cwd). An option's operand is never read as a
-  flag: `tar -xf -O -C ~` names the archive `-O` and still denies (tar
-  `-f -C -T -X -b -I` and GNU-only `-H -K -N -V -g -F -L`, the long forms that
-  take one, unzip `-d -P -O -I`, cpio `-F -E -H -I -O -D -R -M -C`). A letter
-  whose arity differs between GNU tar and bsdtar (plain `tar -s`, `-L`, ...),
-  or an unknown long option, makes the next word untrusted as `-O`; a
-  destination option spelled as another option's operand judges the cwd and
-  every later word.
-- **Unproven cwd: relative destinations deny.** The fence does not model the
-  cwd through shell control flow (a cd may fail, be skipped, run in a
-  subshell or go through CDPATH). The cwd is the hook's own cwd unless a
-  directory-changing word appears anywhere in the command — raw text or
-  dequoted tokens: `cd`, `pushd`, `popd`, `eval`, `su`, `runuser`, `chroot`,
-  `CDPATH`, any `chdir`, `find -execdir`, a `(` or backtick (subshell, `$( )`,
-  `<( )`, `$(( ))`), a `{ … }` group, `env`/`sudo` with `-C`/`-i`, or a shell
-  running a `-c` string. Then the cwd is unknown for the whole command, and an
-  extraction with no destination option, or a RELATIVE (or computed `$VAR`)
-  destination of an extraction or of `cp`/`mv`/`install`/`rsync`/`ln`
-  (destination, `--parents` path, link source, missing-ancestor check),
-  denies. An absolute, `~` or `$HOME` destination is judged exactly as with a
-  known cwd, so `cd /x; tar -xf a.tar -C /var/out` is allowed. Remedy (named in
-  the deny): use an absolute destination (`tar -C /abs`, `cp … /abs`), or run
-  the command on its own without the directory-changing word. Over-deny vs the
-  previous per-operator cd modelling, per cwd: p22-samp 66 of 20 601, p22-hot
-  28 of 5 602, p22-hist 27 of 4 789, write-fence templates 4 of 771,
-  suite-1874 2 of 317, p22-gen 0, corpus 0 — mostly `S=/abs; …; cp x "$S/"`
-  (a computed destination) in a command that also has a `$( )`, `(` or cd.
-- **Extraction options are allowlisted.** While extracting, any option the
-  destination check does not model denies, long or short, bundled letters
-  included, so `--one-top-level=DIR`, `--transform`, `-P`/`--absolute-names`,
-  `-h`, `-X`, `-N` and abbreviated long names all deny. Allowed: tar `-x -f -C
-  -z -j -J -v -o -m -k -p` (dashed, bundled or old-style `xzf`), `--extract`,
-  `--get`, `--file`, `--directory`, `--strip-components`, `--gzip`,
-  `--gunzip`, `--bzip2`, `--xz`, `--zstd`, `--verbose`, `--no-same-owner`,
-  `--no-same-permissions`, `--same-permissions`, `--preserve-permissions`,
-  `--touch`, `--keep-old-files`, `--skip-old-files`; unzip `-o -q -n -j -d`.
-  Every cpio extraction denies (below). Value options take `--opt=V`, `--opt V`, `-fV` and `-f V`. List mode
-  (`tar -t`) is not checked. Over-deny of this and the relative-cd rule vs the
-  previous fence: 0 in every recorded corpus (p22-samp 20 601, p22-hot 5 602,
-  p22-hist 4 789, write-fence templates 771, p22-gen 605, corpus 514,
-  suite-1874 317; both cwds).
-- **tar/unzip mode is allowlisted.** tar/gtar/bsdtar and unzip count as
-  extracting unless a non-extract mode is PROVEN by a real option word: tar
-  `-t -c -r -u -d` (dashed, bundled, or an old-style bundle as argv[1]
-  only), the full long names `--list --create --append --update --diff
-  --compare`, or `-O`/`--to-stdout`; unzip `-l -t -v -Z -p -c`. A member or
-  operand word, a word after a non-option or `--`, and the word after an
-  unknown long option never prove a mode, so `tar --extract --file a.tar
-  --directory "$HOME" O .himmel` (member `O`) and `tar --ge -f a.tar -C
-  "$HOME"` (an abbreviation) deny. An explicit `-x`/`--extract`/`--get`
-  keeps the extract reading. Over-deny vs the previous fence: 0 in every
-  recorded corpus, both cwds.
-- **tar/unzip option variables.** When a command names `TAR_OPTIONS`, `UNZIP`,
-  `UNZIPOPT`, `ZIPINFO` or `ZIPINFOOPT` anywhere, every tar/unzip extraction in
-  that command denies. That covers a prefix, `export`, `env`,
-  `declare`/`typeset`/`local -x`, `readonly`, `printf -v`, `read`, a
-  nameref, `+=` and a nested body. A mere mention also denies, such as
-  `echo $TAR_OPTIONS; tar -xf …`; that over-deny is accepted. A proven
-  non-extract mode still allows. The scan matches the bare, case-sensitive
-  name, so the `unzip` command never matches `UNZIP`. It reads the raw text
-  and the dequoted tokens, like the directory-word scan, so a quote-split
-  name still matches. The value is never parsed. A value inherited from the launching environment is
-  out of scope: each Bash call is a fresh shell the hook cannot see.
-- **Chained tar `-C`.** tar applies each `-C`/`--directory` relative to the one
-  before it, so a relative one is judged as the composed path:
-  `tar -xf x -C "$HOME/projects" -C ..` is HOME and denies (also bundled,
-  attached and `--directory=` spellings, and a relative first `-C` against the
-  cwd). A relative `-C` after a computed one (`-C "$d" -C ..`)
-  fails closed. unzip `-d` is last-one-wins and needs no chain.
-- **Absolute member names.** An extraction that keeps absolute (or `../`)
-  member names writes wherever a member names, whatever the destination, so it
-  denies: tar/gtar/bsdtar `-P` (bundled or old-style too), `--absolute-names`,
-  `--absolute-paths`; `unzip -:` and `-^`. Every cpio extraction (`-i`/
-  `--extract`, and `-p` pass mode) denies whatever its destination: GNU cpio
-  keeps absolute and `../` names by default and `--no-absolute-filenames` is
-  not modelled (fail closed; extract with tar or unzip instead). Listing
-  (`-t`, cpio `--list`), stdout extraction and creation stay allowed. Residuals: `pax`, `7z x` and `bsdcpio` are not in the extractor
-  list; symlink-member traversal (a member symlink then a member written through
-  it) relies on GNU tar's and bsdtar's default protections, which `-P` is what
-  disables.
-- **Computed destinations.** An extraction destination that cannot be
-  resolved — `-C "$D"`, `--directory="$D"`, `unzip -d "$D"`, `$(…)` or
-  backticks — denies; `$HOME` spellings still resolve. A variable assigned a
-  literal earlier in the same command is not tracked, so
-  `S=/tmp/s; tar -xf a -C $S/x` denies too: spell the literal path.
-- **Ancestors of HOME.** Members are relative, so a destination that is a
-  strict ancestor of HOME (`/`, `/home`, `~/..`; whole path components, so
-  `/ho` is not one; compared lexically and physically) reaches the lift with a
-  member such as `home/<user>/.himmel/state/usage-lift.json` and denies: `-C`,
-  `--directory`, `unzip -d`, and the extraction cwd (the hook's cwd). A
-  destination inside HOME other than HOME, `~/.himmel` or its state
-  dir (`-C "$HOME/projects"`) stays allowed.
-- **Directory symlinks.** tar `--keep-directory-symlink` (and its `--keep-d…`
-  abbreviations) follows a directory symlink inside the destination and
-  denies on extraction. Ceiling: a symlink already
-  inside an allowed destination is followed by default for a member's
-  intermediate path (GNU tar with no directory member, unzip, cpio); unzip and
-  cpio have no opt-in flag to deny.
-- **Linear scan.** The per-word lowercase fork in the name rule and the
-  per-clause basename forks are gone, so a 20k-word command takes well under a
-  second instead of a minute (the hook timed out on ~10k words).
-Accepted over-deny: a contents copy into bare HOME
-(`cp -r dotfiles/ ~/`, `rsync -a dir/ ~/`, `cp * ~/`) still denies — the same
-copy can create `.himmel/state/…` from the source tree, and `*` matches
-`.himmel` under `dotglob`.
-Out of the hook's reach by design, bounded at runtime instead: Write-tool
-CONTENT that is itself a script writing the lift, a script FILE that writes
-it without being handed its path, variable indirection that never spells the
-name, a bind mount, and interpreter tricks that never spell it. Judge J1855b
-bounds them where the lift is READ: `usage-preflight.sh`
-honours a lift only when it is owner- and mode-checked and well-formed. A
-one-window lift also needs a usage cache stamped with the login's account and a
-future seven_day `resets_at`; it is bound to the account it was set on and
-capped by that `resets_at`, so a forged one buys at most the rest of the
-current 7-day window. A standing lift whose `set_by` equals the current user is
-the user's opt-out: it ignores its `until`, holds on every account and needs no
-usage reading (`set_by` is provenance, not a bound: the same uid can write it).
-While it holds, the pre-check, the router and the lane status let a launch go on
-without a usable reading; `HIMMEL_FLEET_CAP`, the Fable starts cap (`spare_cap_6h`)
-and a lower `LANE_FUNDED_MAX_PCT` do not refuse, and `fleet-manifest.sh` accepts a
-target above the cap. A cap of 0 and a fleet's own target still refuse. So a forged standing lift spends to 100 % on
-every account the station logs into, not one. An explicit
-`CADENCE_USAGE_MAX_PCT` does not refuse either, and one output line says so. The
-ceiling that still holds: a last reading of the current account at 100 % refuses
-until its reset has passed, however old it is, so no lift spends extra_usage. Remaining hook gaps:
-an edited or planted copy of `scripts/lib/usage-lift.sh` inside a
-worktree is trusted as the repo's script; and a pure-glob source under a
-computed destination (`cp --parents * "$d"`).
-Name rule (chief ruling, applied before the rules above on every clause,
-nested ones included): a clause with a word naming `usage-lift.json` or
-`usage-lift.sh` (not a longer name such as `test-usage-lift.sh`) passes only
-when it is `bash scripts/lib/usage-lift.sh show|clear` or the direct
-`scripts/lib/usage-lift.sh show|clear` (the repo's own copy, as above), or a
-reader: `cat`, `less` without
-`-o`/`-O`/`--log-file`/`+cmd`, `head`, `stat`,
-`ls`, `file`, `wc`, `test`/`[`, `jq` without `-i`/`--in-place`, `tail` without
-`-f`/`-F`/`--follow`, `grep`/`rg` without `--pre`. The command word is
-resolved past assignments and the `env`/`sudo`/`doas`/`nice`/`xargs`/`timeout`/
-`stdbuf`/`ionice`/`chrt`/`taskset`/`setsid`/`nohup` wrappers, but a wrapper
-carrying any option leaves it unknown, so the clause denies. Everything else
-naming the lift denies, including `rm`/`mv`/`cp` of the lift, `source`/`.` of
-`usage-lift.sh`, `bash -c` bodies, `find -exec`, `echo`, `git grep`, and
-commit messages or ticket titles given inline (`git commit -m`, a jira
-`--title`). This overrides the ticket's original allowance for such mentions.
-The remedy for text is a file: `git commit -F <file>`, a jira `--desc-file`.
-Over-deny is accepted: inline interpreter code that only READS the lift, or
-edits a file whose text names `usage-lift.sh`, is refused too (use
-`cat`/`jq`, or the Edit tool). The deny
-names the remedy — the operator runs `! bash scripts/lib/usage-lift.sh set ...`
-— and there is deliberately no env bypass. A must-run chain member in
-`run-hook-with-bash.js`. Fails CLOSED on missing `jq`, malformed JSON or a
-tokenizer error.
-
-### `guard-pr-check-literal.sh` — relative `scripts/cr/` gate spellings
-
-Every worker profile allow-lists `bash scripts/cr/pr-check-context.sh` and
-`bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS`,
-plus relative literals for thirteen more `scripts/cr/` gate scripts
-(`review-round`, `cr-scores`, `clear-cr-marker`, `write-verdicts`, ... — the
-hook's `TARGETS` list, which its suite checks against every
-`Bash(bash scripts/cr/…` allow row). From a worker's worktree such a literal runs
-the BRANCH's copy. The permission matcher is a prefix match, so the rule also
-covers other spellings that run the same relative file: extra arguments, `./`,
-`//`, `..`, quotes, `sh`/`source`/`.`, wrappers such as `env` or `timeout`, a
-compound command, a glob or a brace. The hook permits running the checkout's
-own copy only when three conditions hold:
-
-- the cwd's git-common-dir is `$HIMMEL_REPO/.git` (the himmel lane);
-- the cwd is the worktree root;
-- the working-tree bytes and file modes of the guarded files equal the
-  `HIMMEL_REPO` anchor's own working tree. For `pr-check-context.sh` and
-  `pr-check-env.sh` that is all of `scripts/cr/`, plus
-  `scripts/guardrails/lib.sh` and `scripts/lib/load-dotenv.sh`. For every
-  other target it is only the entry script and `scripts/cr/anchor-handoff.sh`:
-  each of those entry scripts sources the hand-off as its first
-  statement, so an entry byte-equal to the anchor's re-execs the anchor's copy,
-  and every library it loads comes from the anchor. A branch that deletes the
-  hand-off line changes the entry's bytes and is denied. A worker that edits one
-  gate script loses only that script's relative spelling, not all of them. The
-  hand-off reads `HIMMEL_REPO` from the environment, as the hook does.
-
-`review-round.sh` (every verb), `panel-first-pass.sh` and `clear-review-marker.sh`
-also refuse a branch other than the one checked out in cwd, and a detached
-HEAD: they write shared per-branch state, and a relative run is auto-allowed
-from any worker's worktree.
-
-**What fires it.** The hook classifies by the script a command runs, not by its
-text. It strips quotes and backslashes and splits the command into simple
-commands. A simple command counts when its command word runs a file (a shell,
-`source`, `.`, `eval`, or a path) and one of its words ends, after dropping
-`.` segments and repeated `/`, in a relative target script, or is a glob, brace or `$var` that could. Whether anything runs is a presence test over every word,
-not a walk of positions: a shell, `source`, `.`, `eval`, a wrapper, `-exec` or
-`-ok` anywhere in the command counts, so a redirect in front
-(`2>&1 bash …`) or `find … -exec bash … {} +` is seen. A glob whose directory
-is a literal path other than `scripts/cr` (`scripts/hooks/*.sh`, `docs/*`,
-`./node_modules/*`) is not a candidate while no `cd` is present, and a bare `*`
-or `{}` is not one while nothing that could run it is present.
-Mentions (`grep`, `cat`, `git diff`, the test suites) are a no-op.
-Before the quote-strip, one simple command (no substitution, heredoc, `$'…'`
-or comment) has its provably inert quoted words dropped from the text these
-checks read: a quoted word with no live `$`, glob or redirect,
-on a command with no `VAR=` prefix, that is an argument of
-`echo`/`printf`/`grep`/`egrep`/`fgrep`/`jq`/`cat`/`head`/`tail`/`wc`, a sed
-script the shared tokenizer verified, or an argument after an unquoted `.sh`
-target whose bytes this hook already checks. The tokenizer is the one
-`block-edit-live-settings.sh` uses (see that section); it reads `2>&1` as a
-redirect, never a separator. Absolute paths, including the
-anchor's, are a no-op too: no allow rule matches them, and the runbook's
-adopter lane depends on them. (A consequence: a settings allow rule spelled
-`bash "$HIMMEL_REPO/scripts/cr/<script>"` is dead. This hook denies the
-`$`-bearing word before the allow list is consulted, so an allow rule has to
-name a spelling this hook lets through, never a variable one.) A candidate that does not resolve to exactly
-`scripts/cr/<script>` from the cwd (a glob, a variable, any `..`, which the
-kernel resolves after following symlinks), or a command that changes directory
-(`cd`, `pushd`, `env -C`), denies outright: the conditions
-are checked in the cwd, so they prove nothing about another copy. So does a
-candidate inside a compound command, behind a wrapper (`env`, `timeout`,
-`xargs`, ...) or after a `VAR=` prefix: another command in the same call can
-rewrite the checked bytes before the script runs (`cp x
-scripts/cr/pr-check-context.sh; bash …`), a wrapper's operands can hide the
-word it runs, and `BASH_ENV=` runs a file first. A glob or brace list is
-matched against the guarded names, in any case, so `scripts/c[r]/pr-chec[k]-context.sh`
-counts too. Any word naming a path through `cr/` (any case) that the shell
-rewrites before it runs (a `$` expansion, a `$( )` or backtick substitution, a
-glob, a brace list, a `~`) denies. So does a relative one with an uppercase
-letter, which a case-insensitive filesystem folds. `busybox` and `toybox`
-count as shells. The
-canonical anchored fence is exempt only in its exact shape; only its echo text
-may vary. Classification uses bash builtins only, so a missing tool cannot turn
-it into a no-op. Text classification has limits.
-
-**Nested `env -S`.** The `env -S` split-string test also reads
-inside a nested shell body. A `bash -c '…'` (or `sh`, `zsh`, `dash`, `ksh`,
-`mksh`) body or the words after `eval` are one quoted word to the outer scan, so
-an `env -S '… \c'` inside them was no word of it. Each such body is joined and run
-through the same test, recursively, so `bash -c "env -S 'bash scripts/cr/… \c'"`
-denies like the unnested form. `su -c`, `script -c`, `watch` and a body held in
-a variable or read from stdin are not re-read.
-
-**Write-channel backstop.** Before any of the above,
-the hook reads the raw text. The inert drop and the here-string reader exemption
-both let text that names a target pass as data. That text can
-leave its reader only through a write: a redirect into a file, or `tee`'s file
-operands. Whatever later runs the file cannot be enumerated. It may be a shell,
-`command -p source`, `$(cat F)`, `xargs`, `awk '{system($0)}'`, or `chmod +x F;
-F`, or a later tool call that never names a target, such as a write into
-`~/.bashrc`. So the backstop denies the channel, not the executor. A command whose
-dequoted text names a target denies if any of these holds:
-
-- it contains `<<<`;
-- it contains a `tee` word, in the raw text or after dequoting;
-- it shadows a reader with a function or alias;
-- a `>` is left after removing the only provably inert redirects. Those are fd
-  dups (`2>&1`, `>&2`, `N>&-`) and a redirect to exactly `/dev/null`
-  (`>/dev/null`, `2>/dev/null`, `&>/dev/null`, with or without a space).
-  `>/dev/nullx`, `>/dev/stdout`, `>/dev/fd/3`, `>/proc/self/fd/1` and `>>/dev/null`
-  all deny.
-
-The rule has no allowed-literal carve-out and no executor list. Every allowed
-spelling carries no channel by construction, and the canonical fence's only
-redirect is `>&2`. A `>` inside quoted text counts too. So a commit message, PR
-body or `append-results.sh` bullet that names a guarded script and has an ASCII
-arrow `->` denies. The remedy is to write the text with the Write tool and pass
-the file (`-F`, `--body-file`, `--comment-file`), or to use `→` / `to`.
-`append-results.sh` takes its text as an argument only, so a Results bullet
-never contains `>`. Heredocs are not a channel here, because the main path
-judges their body as raw text. The residuals are a file written by the
-Write/Edit tools (this is a Bash matcher) and text that never spells a target.
-Running either matches no allow rule,
-so the classifier decides. One git exception: a single git command with no
-quotes, substitution or heredoc, with no word starting with `-`, whose words
-are pathspec-only and that redirects into a file not named like a target
-(`git show HEAD:<target> > /tmp/x`), is allowed: it writes only git's own
-output. Options are refused because `--format`/`--pretty` (`%xNN`),
-`--src-prefix`, `--dst-prefix` and `--line-prefix` put command bytes into
-that output.
-
-**Command position and the dispatcher.** Before the text scan,
-a command whose every command word provably runs no gate directly is allowed:
-an inert reader, an inert `sed`, a pathspec-only `git`, `echo`, `printf`
-without `-v`, `cd`, or
-`bash` running `scripts/handover/chief-kit/himmel-gate.sh` by its exact
-anchored spelling (`bash "$HIMMEL_REPO/…/himmel-gate.sh" <name> <args>`, with
-`HIMMEL_REPO` absolute and every other `HIMMEL_REPO` reference refused). Such a
-command has no `VAR=` word, no substitution, `$'…'` or comment, no write
-redirect other than an fd dup or `/dev/null`, and a live `$` only as a plain
-`$NAME` reference. From a dispatcher run on, segments join only by `&&` or
-`|`, never `;`, `||`, `&` or a newline, and a pipe straight after the
-dispatcher needs a lone `--help` (an fd dup such as `1>&2` hides the pipe from
-the dispatcher's own check). So a target named in a commit message, `git grep`, `sed -n`
-or a `cat` heredoc no longer denies. A `python` command is not on that list:
-it goes to the text scan unchanged, and its body parse is left to the shared Bash AST parse. The dispatcher runs a registered
-gate or ledger writer by name from the anchor. Before the exec it refuses an
-unknown name, a relative `HIMMEL_REPO`, an anchor off `refs/heads/main` or
-whose copy of the script, the dispatcher or `anchor-handoff.sh` differs from
-main's committed bytes, and so for what the script runs or sources (all of
-`scripts/cr/`, `scripts/guardrails/lib.sh` and `scripts/lib/load-dotenv.sh`
-for `pr-check-context` / `pr-check-env`; `go-gate.sh` and `handover-path.sh`
-for `go`, the set the guard holds them to), and a piped stdout (a lone `--help` is exempt).
-
-**Why the anchor, not a ref.** The compare base is the anchor's working-tree
-bytes, never `refs/remotes/origin/main`. Refs live in the common git dir, which
-a worker can write (`git update-ref`), so a ref-based base could be moved onto the
-edit. The anchor is the primary checkout, which `block-edit-on-main` keeps workers
-from editing. A git write can still reach its working tree (`git -C <primary>
-checkout <branch> -- <path>`, a detached HEAD), so the anchor must be on
-`refs/heads/main` and its guarded paths must equal main's committed tree
-(`git ls-tree`, which runs no filter). The check runs at match time only, so a
-swap between the check and the exec is not covered. Trade-off: a primary lagging behind main, or ahead of the branch's
-base, differs from a clean branch, so the hook denies and the anchored fence is
-the remedy. That is the safe direction.
-
-The compare runs file by file on `<mode> <blob-id> <path>` lines from
-`git hash-object --no-filters`, so no clean filter, index flag or replace ref
-can hide an edit. Untracked files, symlinks, other non-regular files and names
-with control characters all refuse.
-
-When the conditions all hold, the hook exits 0 silently and the permission rules
-decide as before. It never emits an allow of its own, so it can only narrow.
-When any condition fails, or cannot be evaluated (no cwd, unset `HIMMEL_REPO`, a
-missing tool on `PATH`, an unreadable anchor, or malformed stdin), it refuses and
-prints the canonical anchored fence as the remedy. It is a member of
-`MUST_RUN_CHAIN_MEMBERS` in `run-hook-with-bash.js`, so a starved chain denies
-instead of skipping it.
-
-It sources and execs nothing from the checkout under review. Its git calls ignore
-inherited `GIT_*` variables and switch off fsmonitor and replace refs
-(`--no-replace-objects`). Fails CLOSED. There is no bypass variable, because the
-canonical fence is always available and is the remedy.
-
-### `block-rogue-claude-schedule.sh` — raw scheduler-arm guard
-
-Fires on Bash. Refuses a tool call that registers an OS scheduler
-job which launches claude **without** routing through the sanctioned scheduled-launch
-tools (`pipeline-cadence.sh`, `schedule-resume.sh`). Blocks
-when the command BOTH (a) registers a job — a `crontab` write or
-`at <timespec>` — AND (b)
-launches the claude executable (a `/claude` binary path, or a bare
-`claude "<prompt>"`). Bypass:
-`ROGUE_SCHEDULE_OK=1`.
-
-Why: cron starts a job in the home folder, so without a `cd`
-the relaunch runs OUTSIDE the repo — a stray project gets registered,
-`block-edit-on-main` can't find `.git`, relative handover paths break, and the
-autonomous run is wasted. For a one-off later run, have the session schedule a
-T3 Code task instead.
-
-**Known limitation (accepted):** only catches a rogue scheduled launch that writes the
-launcher AND registers it in ONE tool call. A
-split across two calls — write the script in call 1, register it with
-`crontab` in call 2 — carries no `claude` token on the register call and
-is not caught. Targets the accidental shape, not a determined bypass.
-
-### `block-chokepoint-env-prefix.sh` — sanctioned-script env-prefix guard
-
-Fires on Bash. Denies a per-call env-prefixed invocation of a
-REGISTERED sanctioned script (`scripts/chokepoints.json` — one registry,
-one reader) when the assignment names one of THAT script's own
-registered seam variables (test seams / opt-ins, e.g.
-`STOP_WORKER_BRIDGE_ROOT_OVERRIDE` on `stop-worker.sh`, `ARMAUTOMERGE` on
-`merge-on-green.sh`). The native permission matcher bails on `VAR=` shapes,
-so `VAR=x bash scripts/handover/merge-on-green.sh` cannot match
-the sanctioned script's own standing allow-rule and falls through to classifier
-judgment instead — this guard gives that class a structural home. The
-scanner positionally SIMULATES the argv each interpreter in the chain
-(shell, `env`, `env -S`) really produces, deriving `env`'s option handling
-from its actual option grammar rather than an enumerated spelling list
-(six review rounds closed the option-grammar and empty-word gaps that
-kept reopening this predicate as a class), so a sanctioned script is recognized
-ONLY when its registered path is the invoked-program token of a command
-segment, and a seam assignment counts ONLY as a leading assignment of that
-SAME segment. Fails OPEN on anything unresolvable (missing `jq`,
-missing/malformed registry, an internal error) — a belt around sanctioned scripts
-whose bare invocations are already governed by allow-rules + the classifier,
-never a general env-var ban. Also denies clearing a registered seam with no
-assignment word: `env -u NAME`/`--unset NAME`/`--unset=NAME` (same segment,
-via `env`'s option grammar) and, cross-segment by design, an in-shell `unset
-NAME` or `export -n NAME` anywhere earlier in the payload — carried forward
-to every LATER segment only, never denying the invoked-program token itself.
-The same cross-segment carry covers a plain or exported
-ASSIGNMENT with no `unset`/`export -n`/`env -u` in sight: an earlier segment
-consumed entirely as leading assignment words (`SEAM=0;`, `SEAM=;`, two such
-words in a row) folds those names forward exactly like `unset`, and `export
-NAME[=val]` folds unconditionally regardless of `-n` — no value inspection,
-so `export SEAM=1` (re-arming) denies too, a documented over-deny in the
-arming direction. That cross-segment carry is SCOPED to the
-`( … )` subshell it was learned in: a clear at paren-depth ≥1 drops back out
-when its matching `)` closes, so `(unset SEAM); bash
-scripts/handover/merge-on-green.sh` still allows, while any unresolved paren
-(unmatched `)`, an unclosed subshell, a `{ … }` group, or a `bash -c`/`eval`
-string) stays fail-closed at depth 0 exactly like today. A `(`
-opens a real (scoping) subshell ONLY when it stands at COMMAND POSITION — the
-first token of a command; every other paren shape is opaque and never changes
-depth: arithmetic `(( … ))`, command/process substitution `$( … )`/`<( … )`,
-an array-assignment `NAME=( … )`, and `[[ ( ) ]]` / `case … in (x)` grouping
-parens (each opaque for the mundane reason that a word already consumed command
-position before the paren), plus any paren nested inside an already-opaque one.
-Legacy `$[ … ]` arithmetic is consumed as one opaque, bracket-balanced span, so
-a `;`/`&`/`|`/newline inside it neither splits a segment nor lets the following
-`(` read as a real subshell — the `$[1 +<newline>(SEAM=0)]` shape `main` denies was
-briefly allowed by an early paren-depth build (worker N45).
-Opaque for SCOPING is not opaque for SCANNING: `segment_cmd`
-lifts every `(( … ))` / `$(( … ))` body out whole (`arith_body`, paren-balanced
-to the closing `))`, also inside a double-quoted string) and emits it as its own
-tagged segment, which `scan_segment` folds (`arith_fold`) into the same
-`UNSET_NAMES` accumulator `let`/`declare` use — so the spaced
-`(( HIMMEL_CONSOLE_LEG = 0 ))`, `+=`/`-=`/`<<=` and the other compound
-operators, prefix/postfix `++`/`--`, an array element `SEAM[0]=0`, a
-comma-joined `(( a = 1, SEAM = 0 ))`, a ternary arm and a `$(( … ))` used as a
-statement, argument or assignment-word value all deny, exactly as real bash
-assigns the seam in the current shell. Two ordering/nesting rules came out of
-CodeRabbit's round on PR #853: the tagged body is emitted BEFORE the segment
-that holds the call, because bash expands `$(( … ))` in a word before it execs
-the command (`bash <chokepoint> $(( SEAM = 0 ))` leaked while
-`echo $(( SEAM = 0 )); bash <chokepoint>` did not — the earlier rows all put
-the call in a later segment), and a subscript may nest, so `arith_fold` scans
-`SEAM[a[b]] = 0` with a bracket-depth counter and folds the inside of every
-subscript as arithmetic in its own right (`x[ SEAM = 0 ] = 1`). The legacy
-`$[ … ]` fold likewise reaches the call in its own segment. `${SEAM:=0}` /
-`${SEAM=0}` do NOT leak — they assign only an unset (or, for `:=`, empty)
-variable and an armed seam is set — which the oracle pins as `noleak` rows. The
-fold names ASSIGNMENT forms only:
-comparisons and reads — `(( SEAM == 0 ))`, `>`, `>=`, `<=`, `!=`, `$(( SEAM + 1 ))`
-— and assignments to a non-seam name (or one that merely shares a prefix,
-`HIMMEL_CONSOLE_LEG_X`) still allow, and a clear inside a real closed subshell
-`( (( SEAM = 0 )) ); …` still allows through #643's positive rule. Known
-residual: quotes inside an arithmetic body are not
-modelled, so a `)` inside a quoted string there mis-balances. Each spelling is
-pinned by a real-bash leak oracle in the suite (a stub sanctioned script prints the four
-merge-on-green seams; a `leak` row must change one, a `noleak` row must leave
-all four intact). Telling
-those shapes apart via a blacklist ("any `((`/`$(`/backtick ANYWHERE disables
-scoping for the whole call") was tried and abandoned across rounds 1-2 — each
-found the next false ALLOW at the next nesting shape. The positive
-command-position rule replaced it: anything the tracker does not positively
-recognise as a real subshell folds forward to `main`'s un-scoped deny, so a
-subshell-scoped clear that shares a payload with an unrelated `$(...)` elsewhere
-now allows precisely instead of over-denying. The `eval`/`bash -c` recursion target (the re-parsed
-operand string) forces this same no-scope override unconditionally,
-regardless of what that string itself contains — a paren-scoped clear and
-its sanctioned-script call both living inside one `-c`/`eval` string (no `((`/`$(`/
-backtick of its own) is exactly a "`bash -c`/`eval` string" per the rule
-above and must never be modeled, even though the recursed substring alone
-would otherwise look like plain balanced parens (CodeRabbit, PR #643 @
-5ce5bbed). Known residual (accepted, unchanged posture):
-deliberately case-varied paths/vars, a path assembled from
-shell variables, `sudo`/`xargs`/`find
--exec` wrappers, and string reconstruction deeper than the bounded
-`eval`/`bash -c` recursion. Bypass: `ENV_PREFIX_GUARD_OK=1` (launching
-shell, session-sticky).
-
-**Text layer for detached and non-Linux launches.** The
-in-session seam guard (`scripts/lib/chokepoint-seam-guard.sh`)
-only sees calls under a claude ancestor on Linux; `setsid -f`, `at`, a
-pure-bash double-fork, `systemd-run --user`, cron and non-Linux hosts bypass
-it. The hook therefore adds a parse-free, deny-leaning scan of the raw command
-(`raw_obfuscated`, plus two arms in `raw_mention`): (1) a seam write
-(`NAME=`, `export`/`env`/`read`/`printf -v`/`declare`/...) beside a `scripts/`
-path word carrying ANY glob/brace/`$var` character after `scripts/` (no prefix
-compare or registry resolution: every quote- or escape-split spelling mis-resolved
-it, so an unrelated `scripts/hooks/*.sh` beside a write verb also denies, an
-accepted over-deny; `ls scripts/*.sh` with no write token is allowed), any
-word containing `scripts/` (relative, `./` or absolute) spelled with a `/.` or `//` segment (no
-normaliser: `scripts/lanes/../lanes/stop-w*.sh` denies), or an
-ANSI-C `$'` word naming a path or carrying any backslash escape other than the
-plain whitespace/quote ones (`\n \t \r \\ \' \" \a \b \f \v`; an allowlist, so
-`\x \u \U \c \e` and octal all count; a bare `$'\t'` is allowed), is denied (any
-clearing token of arm (3) below anywhere in the command also counts as the
-write here, with no verb anchoring; a seam `NAME=` passed as the value of a
-`--long-option` with no env-like word before it, e.g. `ledger-append.sh amend
---set k=v`, is an argument and not a write here); (2) `BASH_ENV`, `BASH_FUNC_*`, `SHELLOPTS`, `BASHOPTS` or `extdebug`
-beside a sanctioned-script word is denied; (3) CLEARING a seam or
-`HIMMEL_CONSOLE_LEG` (ANY `unset` whatever its argument, any `export -n`,
-`declare|typeset|local +x`, `exec -<opt>`, `${!`, and any standalone
-`-u*`/`-i*`/`--u*`/`--i*`/bare `-` token in env position (the
-token follows an env-like word, `env`, a `$var`/brace word or a glob that
-matches `env`, with only option and `NAME=val` words between, in the same
-simple command; the relief is an ALLOWLIST (`relief_off`): it runs only when
-the whole command is plain words (`[A-Za-z0-9_./=:@%+,-]+`) joined by spaces or
-tabs, its first non-assignment word is a bare read-only program (`grep diff ls
-cat head tail wc stat file cut uniq cmp basename dirname realpath readlink echo
-printf`) and no word is `env` in any case; any quote, backslash, `$`, backtick, redirection, separator, paren,
-brace, glob metachar or newline takes the old plain whole-text match, so the
-relief never loosens the old deny (a glob-path `grep -i … scripts/hooks/*.sh`
-therefore still denies); `grep -i`, `sed -i`, `diff -u`, `ls -i`, `sort -u` and a
-`--id N` flag are not env-clearing), so
-`env -u NAME`/`-uNAME`/`-iu`/`$x-uNAME`/a globbed `en?` with a long option
-all deny) beside a
-sanctioned-script word is denied — this reverses the old "clear-and-prove" allow and
-over-denies subshell-scoped clears (the raw scan cannot model scope). The lib
-also fails closed (exit 96) on Linux when `/proc` is unreadable or is not a
-real procfs mount (`stat -f -c %T /proc` must be `proc`; a fake view via
-`unshare -rm` + tmpfs is refused); genuine non-Linux stays hook-only.
-Deliberate over-deny: `quiet-run.sh ... -- env -u X bash test` and a
-worker-launch argv whose brief text mentions `env -u` or `extdebug` deny beside
-a sanctioned-script word; put the control in a script file and run that instead. Residuals: an obfuscated seam NAME beside a LITERAL
-sanctioned-script path (`export "$n=1"`), a program word that hides both its
-`scripts/` anchor and its glob, and S2/S4.
-
-**Suite concurrency budget.** Test suites share a machine-wide
-semaphore (`scripts/lib/suite-semaphore.sh`): `HIMMEL_SUITE_SLOTS` slots
-(default 3) under `~/.himmel/state/suite-semaphore`, one path per user whatever the `TMPDIR`. While copies of
-himmel from before that move still run, a run also takes the same slot in the older
-`/tmp/himmel-suite-semaphore-<uid>.d` and holds both until it ends, so old and new copies share one budget. Only the two
-sanctioned scripts take a slot — `bash scripts/quiet-run.sh suite -- <cmd>` (any
-of this worktree's suite runners; a directory option aimed outside the worktree
-is refused with the direct form) and `scripts/ci/run-shell-tests.sh` (once
-per sweep). A busy budget
-exits **75**, naming each holder's pid, label and age, plus the retry shape
-`SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- <cmd>`
-(`SUITE_LOCK_WAIT=<seconds>` waits for a slot). A slot is reclaimed when its
-owner is gone, its pid names another process (start-time identity), or it
-passed `HIMMEL_SUITE_SLOT_TTL` (default 14400 s). Nested suites re-enter via
-`HIMMEL_SUITE_SLOT_HELD`, honoured only when the recorded owner is a live
-ancestor. The semaphore knobs are registered seams on this hook (a per-call
-`HIMMEL_SUITE_SLOTS=`/`HIMMEL_SUITE_SLOT_HELD=` prefix is denied;
-`SUITE_LOCK_WAIT=` is not a seam). There is no invoked-program-level deny of a
-bare `bun test`/`node --test`/`test-*.sh` run outside the sanctioned script — an
-earlier version of this hook added one and it false-denied ordinary heredoc
-body text (commit messages, PR bodies) that merely mentioned a suite name;
-that mechanism was removed. Bypassing the budget
-entirely (`timeout`/`xargs`/`find -exec` wrappers, `$var` paths, `bun run
-test`/`npm test`, or simply not routing through quiet-run) is untouched by
-this hook, an accepted residual.
 
 ### `block-t3code-unwatch-open-pr.sh` — no unwatch while the PR is open
 
@@ -3874,56 +3209,6 @@ Neither a `REASON:` line nor `ROUTE_GUARD_OK` lifts a refusal. The route ledger
 records it with the reason `worktree-in-use`. When the check has a fault, the start
 goes on, one line on stderr says what failed and the ledger gets an `unchecked` row.
 
-### `require-quiet-run.sh` — bare test-suite bounce
-
-Fires on Bash. Denies a bare `bash`/`sh`/direct invocation of a repo shell
-test suite (`scripts/**/test-*.sh`, `scripts/ci/run-shell-tests.sh`) at
-command position and prints the exact `scripts/quiet-run.sh`-wrapped
-replacement command. `scripts/quiet-run.sh` already existed, was cataloged
-(`docs/commands-catalog.md`, `/quiet-run`), and CLAUDE.md's Tests section
-already explained why quiet reporters are deliberate — none of that prose
-produced compliance, so by the structural-over-instructional rule the fix is deny + name the exact
-replacement, the same shape as `block-jira-compound-write.sh` and
-`block-graphify-egress.sh`; an advisory `additionalContext` was measured not
-to change behaviour. Decided per SEGMENT (split on `;`/`&`/`|`/subshell
-delimiters), not per whole command, so a compound that wraps one suite call
-in `quiet-run.sh` and runs another bare in a separate segment still bounces
-on the unwrapped one. Deliberately narrow scope: only a suite path actually
-being EXECUTED counts, never one merely mentioned as an argument to
-`cat`/`grep`/etc., and `node --test`/`bun test` are untouched (they already
-have their own quiet reporters by convention). Two normalization stages run
-BEFORE the segment split so PROSE QUOTING a suite command is not mistaken for
-running one (it once refused a handover-doc write, and the same shape
-blocks stuck-playbook recovery notes and `--body-file` PR bodies): heredoc
-BODIES are dropped unless the heredoc's own intro line feeds a shell, so
-`cat > doc.md <<'EOF'` prose is data while `bash <<'EOF'` and
-`cat <<'EOF' | bash` keep full coverage; and separator characters inside
-quoted spans are neutralized (single-quoted always, double-quoted only when
-free of command substitution), so `echo "…; <suite>"` and a `git commit -m`
-body cannot forge a command position while a quoted suite PATH still bounces.
-Fails OPEN on anything this
-hook cannot evaluate (missing `jq`, unparseable JSON, non-Bash tool) — a
-workflow nudge, not a security fence. Bypass: `QUIET_RUN_BYPASS=1`
-(launching shell, session-sticky).
-<!-- mem:24954dff2210 -->
-A wait shape that never ends is also refused: `until ! pgrep
--f <pat>` / `while pgrep -f <pat>` whose `<pat>` occurs in the same command
-(the harness runs every Bash call as `<shell> -c "... eval '<command>'"`, so
-the wrapper shell self-matches; a bracketed `[c]lear-cr-marker.sh` does not).
-The deny names `tail --pid=<pid> -f /dev/null`, the task's own output file, and
-the bracket trick. The sleepless busy loop moved to the plugin hook
-`block-busy-loop.sh` (next section).
-`scripts/quiet-run.sh` itself fails closed on any argv element
-with a `..` path component and, for the label `suite` when argv is
-`bash <path> …`, requires `<path>` to be a git-tracked `test-*.sh` — closing the
-gap where a `permissions.allow` tail-glob rule admits the literal
-label + directory but quiet-run itself performed no path validation before
-exec. The tracked-file check itself only applies inside a git repository —
-outside one (no `.git` discoverable) it prints a skip note and lets the
-command through unchecked, since there is no tracked-vs-untracked distinction
-to enforce; any OTHER `git rev-parse` failure (git absent, a transient error)
-still fails closed.
-
 ### `block-busy-loop.sh` — plugin sleepless busy-loop and station load deny
 
 Fires on Bash, from the himmel-ops plugin lane
@@ -3935,8 +3220,7 @@ the way a session recreates a slow CI host (operator decision, 2026-11-23),
 in five shapes:
 
 - `loop`: a `while`/`until ...; do :; done` (or `do true`) loop with no
-  `sleep`, which spins a core at 100 % CPU (split out of
-  `require-quiet-run.sh`), also inside a quoted `bash -c` or python string;
+  `sleep`, which spins a core at 100 % CPU, also inside a quoted `bash -c` or python string;
 - `lang-loop`: a python loop on a constant true condition (`True` or `1`)
   whose body is only `pass` or `...`, a node `while (true) {}` or
   `for (;;) {}`;
@@ -4180,7 +3464,7 @@ earlier cd/pushd, prefix (`env`/`command`/`builtin`/`exec`/`NAME=value`) and
 redirect handling, all of which now deny ("single plain command"), each naming
 the merge-on-green sanctioned script (`scripts/handover/`) as the sanctioned path. A
 merge-on-green invocation carries no `gh pr merge` text, so it is untouched.
-Over-denies, accepted (the same precedent as the `guard-pr-check-literal.sh` backstop): any mention such as
+Over-denies, accepted: any mention such as
 `echo gh pr merge`, a path-qualified `/usr/bin/gh`, any quoted argument, and any
 chained merge (narrowing the quoted case was tracked separately).
 1. *cwd mismatch, prefixes, redirects:* all covered by the rule above.
@@ -4968,8 +4252,8 @@ command through every runner the model lists, for a position the model cannot se
 that names a listed script and whenever the model cannot answer (no `shfmt`, a parse
 failure, a timeout): a workflow nudge falls back to the regex there. Each guard that calls
 `bash-ast.sh` picks its own answer to rc 2 (`shfmt` or `jq` missing) and rc 5 (the model ran
-past its time bound): it denies, or it reads the command with an older scan of its own, as
-`guard-pr-check-literal.sh` does. That bound must stay inside the hook runner's
+past its time bound): it denies, or it reads the command with an older scan of its own.
+That bound must stay inside the hook runner's
 member window; a standalone hook with its own entry timeout caps it with `BASH_AST_MAX_S`.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with
@@ -6534,8 +5818,7 @@ program name anywhere in the command and need no such step. Other spellings of t
 `guard_unwrap` (`scripts/hooks/lib/guard-unwrap.sh`, Go copy `core/internal/guards/unwrap/unwrap.go`) holds one
 table of programs and the option or place where each takes a command to start: `find`, `fd`, `parallel`, `watch`,
 `flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh` (only its options `ProxyCommand` and `LocalCommand`),
-`rsync`, `tar` and `git`. The command found there goes through the same guard as if it had been typed alone, so for
-`require-quiet-run.sh` a suite started through `git bisect run` or `git rebase -x` needs the quiet run too. A new
+`rsync`, `tar` and `git`. The command found there goes through the same guard as if it had been typed alone. A new
 program is a new row in the table, in both copies, never a rule in one guard.
 
 Known limits: this step does not read a command for another machine (`ssh host …`) or for a container (`docker`,

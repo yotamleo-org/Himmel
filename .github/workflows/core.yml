@@ -60,13 +60,8 @@ jobs:
         working-directory: core
         run: |
           one="$(go list ./internal/guards/block-destructive-commands \
-            ./internal/guards/block-chokepoint-env-prefix \
-            ./internal/guards/block-tail-pipe-on-gates \
             ./internal/guards/block-write-into-main-checkout)"
-          two="$(go list ./internal/guards/block-read-secrets \
-            ./internal/guards/block-bank-lift-writes \
-            ./internal/guards/block-bare-qmd-query \
-            ./internal/guards/guard-pr-check-literal)"
+          two="$(go list ./internal/guards/block-read-secrets)"
           three="$(go list ./internal/cli ./internal/chain ./internal/dispatch)"
           all="$(go list ./...)"
           rest="$(grep -Fxv -e "$one"$'\n'"$two"$'\n'"$three" <<< "$all")"

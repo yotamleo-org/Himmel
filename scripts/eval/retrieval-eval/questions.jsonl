@@ -38,8 +38,6 @@
 {"id":"q40","kind":"where","src":"grep","q":"how many suite slots run at once and where is HIMMEL_SUITE_SLOTS read","gold":["scripts/lib/suite-semaphore.sh"],"reason":[]}
 {"id":"q41","kind":"where","src":"grep","q":"how security reviewed manual token is accepted","gold":["scripts/hooks/check-security-reviewed.sh"],"gold1":["CLAUDE.md"],"reason":["manual"]}
 {"id":"q43","kind":"why","src":"grep","q":"why does qmd-bounded kill the whole process group instead of plain timeout","gold":["scripts/lib/qmd-bounded.sh"],"reason":["signal"]}
-{"id":"q44","kind":"why","src":"grep","q":"why must a gate command never be piped into tail","gold":["scripts/hooks/block-tail-pipe-on-gates.sh"],"gold1":["docs/handover/worker-preface.md"],"reason":["status of tail"]}
-{"id":"q46","kind":"where","src":"grep","q":"guard that refuses a bare qmd search command","gold":["scripts/hooks/block-bare-qmd-query.sh"],"reason":[]}
 {"id":"q48","kind":"what","src":"graphify","q":"what does the MUST_RUN chain do when a security guard times out","gold":["marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js","docs/internals/enforcement.md"],"reason":["deny"]}
 {"id":"q49","kind":"where","src":"grep","q":"which CI jobs run on self-hosted runners","gold":[".github/workflows/ci.yml"],"gold1":["docs/internals/ci-image.md"],"reason":[]}
 {"id":"q50","kind":"where","src":"qmd","q":"definition of chief, worker, judge, relay and chain","gold":["docs/glossary.md"],"reason":[]}

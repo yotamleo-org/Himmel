@@ -43,18 +43,12 @@ for dir in "$ROOT/scripts/hooks" "$FENCES/hooks"; do
     check 2 "$dir/block-docker-privesc.sh" 'docker run --rm img sh'
     check 2 "$dir/block-infra-destroy.sh" "$hdoc"
 done
-check 2 "$ROOT/scripts/hooks/block-bare-qmd-query.sh" 'qmd query words'
 check 2 "$ROOT/scripts/hooks/block-git-stash.sh" 'git stash drop'
 check 2 "$ROOT/scripts/hooks/block-graphify-egress.sh" 'graphify update notes.md'
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" 'cd empty && cat .en*'
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" "grep -n '.env' f{1,2}"
-check 2 "$ROOT/scripts/hooks/block-bank-lift-writes.sh" 'echo ls | bash'
 check 2 "$ROOT/scripts/hooks/block-edit-live-settings.sh" "$live"
 check 2 "$ROOT/scripts/hooks/block-write-into-main-checkout.sh" 'echo x > out.txt'
-# shellcheck disable=SC2016 # the text of the command
-check 2 "$ROOT/scripts/hooks/guard-pr-check-literal.sh" 'for f in a b; do echo "bash scripts/cr/$f.sh" | grep -c x; done'
-printf_glob="git grep -n -e pending -- scripts/hooks/*.sh | grep -iE 'write|printf|> *\"\\\$'"
-check 2 "$ROOT/scripts/hooks/block-chokepoint-env-prefix.sh" "$printf_glob"
 check 0 "$ROOT/scripts/hooks/cadence-approve-engines.sh" 'gh api user'
 
 out=$(jq -cn --arg f "$T/home/.claude/settings.json" --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Write",tool_input:{file_path:$f,content:"{}"},cwd:$d}' \
@@ -77,17 +71,6 @@ case "$rc:$out" in
     2:*planted*) fail=$((fail + 1)); echo "FAIL the secrets check prints an install command from outside: $out" ;;
     2:*"shfmt not on PATH"*) pass=$((pass + 1)); echo "ok   the secrets check takes no install command from outside" ;;
     *) fail=$((fail + 1)); echo "FAIL the secrets check without its command reader: exit $rc: $out" ;;
-esac
-
-mkdir "$T/nolimit"
-for t in "$bin"/*; do
-    case "${t##*/}" in timeout | gtimeout | sleep) ;; *) ln -s "$t" "$T/nolimit/${t##*/}" ;; esac
-done
-out=$(jq -cn --arg c "$printf_glob" --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-    | env -i HOME="$T/home" PATH="$T/nolimit" "$BASH" "$ROOT/scripts/hooks/block-chokepoint-env-prefix.sh" 2>&1 >/dev/null); rc=$?
-case "$rc:$out" in
-    2:*"timeout or gtimeout"*"brew install coreutils"*"sudo apt-get install -y coreutils"*"sudo pacman -S coreutils"*) pass=$((pass + 1)); echo "ok   a refusal without timeout and gtimeout names both and the command that installs one" ;;
-    *) fail=$((fail + 1)); echo "FAIL a refusal without timeout and gtimeout: exit $rc: $out" ;;
 esac
 
 for lib in "$ROOT/scripts/lib/bash-ast.sh" "$FENCES/lib/bash-ast.sh"; do

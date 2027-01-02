@@ -505,8 +505,7 @@ approval, and the worker's retry passes the classifier for that one call.
 The marker is only a hint that saves a sudo call on every other Bash command. A marker
 with no root grant behind it allows nothing, and a grant file that is not root-only
 answers `unsafe-perms`. The guards in the chain still run: a deny from any of them wins
-over the allow, and an ask from any of them still asks. `guard-identical-denied-retry.sh`
-does not refuse a repeat while a marker exists for those bytes.
+over the allow, and an ask from any of them still asks.
 
 Residuals (the grant binds the bytes and the files the command names, not what
 it loads at run time, such as a package an `npx` call downloads; the upgrade path is the

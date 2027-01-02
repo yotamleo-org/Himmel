@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # guard-unwrap.sh — re-scan the forms a must-run guard's text matcher cannot
-# see. Sourced by block-read-secrets, block-destructive-commands,
-# block-tail-pipe-on-gates, require-quiet-run and block-infra-destroy.
+# see. Sourced by block-read-secrets, block-destructive-commands
+# and block-infra-destroy.
 #
 # Each of those hooks matches the command TEXT. The shell runs a different
 # text whenever it removes quotes (`g'i't stash`), drops a wrapper

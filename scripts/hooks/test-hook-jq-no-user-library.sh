@@ -76,7 +76,6 @@ scripts/handover/chief-kit/delta-class.sh	pending	-	-
 scripts/handover/inbox-send.sh	pending	-	-
 scripts/hooks/afk-denied-to-request.sh	reach:pre-bash-stash	-	-
 scripts/hooks/afk-prompt-to-request.sh	reach:pre-bash-stash	-	-
-scripts/hooks/allow-thread-resolve.sh	reach:pre-bash-stash	-	-
 scripts/hooks/antigravity-hook-adapter.sh	pre-bash-stash	-	-
 scripts/hooks/approval-grant-check.sh	pending	-	-
 scripts/hooks/approval-grant-request.sh	pending	-	-
@@ -84,9 +83,6 @@ scripts/hooks/auto-approve-safe-bash.sh	pre-bash	-	-
 scripts/hooks/block-agy-salus-egress.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-antigravity-read-fence.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-backend-tier.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-bank-lift-writes.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-bare-qmd-query.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-chokepoint-env-prefix.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-destructive-commands.sh	pre-bash-rm	-	-
 scripts/hooks/block-docker-privesc.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-edit-live-settings.sh	reach:pre-bash-stash	-	-
@@ -101,13 +97,11 @@ scripts/hooks/block-merged-pr-commit.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-new-comment-edit.sh	pending	-	-
 scripts/hooks/block-pr-check-args.sh	pre-bash-stash	-	-
 scripts/hooks/block-read-secrets.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-rogue-claude-schedule.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-rogue-codex-exec.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-station-load-test.sh	pending	-	-
 scripts/hooks/block-subagent-park.sh	reach:subagent-start	-	-
 scripts/hooks/block-subagent-release-operator.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-t3code-unwatch-open-pr.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-tail-pipe-on-gates.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-terminal-write-fence.sh	post-bash-create	-	-
 scripts/hooks/block-unbounded-tmp-walk.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-unexpanded-file-path.sh	reach:pre-bash-stash	-	-
@@ -134,13 +128,10 @@ scripts/hooks/guard-chief-dispatch.sh	pending	-	-
 scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-
 scripts/hooks/guard-decision-number.sh	reach:pre-bash-stash	-	-
-scripts/hooks/guard-identical-denied-retry.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-implementor-dispatch.sh	spy-only:pre-agent:allow-path-only	-	-
 scripts/hooks/guard-judge-write-scope.sh	subagent-stop	-	-
 scripts/hooks/guard-judge-writes.sh	pending	-	-
-scripts/hooks/guard-merge-compound.sh	pending	-	-
 scripts/hooks/guard-outside-issue-create.sh	reach:pre-bash-stash	-	-
-scripts/hooks/guard-pr-check-literal.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
 scripts/hooks/guard-relay-writes.sh	static:needs-live-state	-	-
 scripts/hooks/guard-retask-channel.sh	static:nondeterministic	-	-
@@ -156,7 +147,6 @@ scripts/hooks/inject-initiative.sh	static:needs-live-state	-	-
 scripts/hooks/inject-search-tools-note.sh	post-bash-shape	shape	-
 scripts/hooks/inject-where-are-we.sh	pending	-	-
 scripts/hooks/jira-nudge-on-end.sh	static:needs-live-state	-	-
-scripts/hooks/lib-cmdpos-clean.sh	pending	-	-
 scripts/hooks/lib-test-block-destructive.sh	pending	-	-
 scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
@@ -179,7 +169,6 @@ scripts/hooks/record-primary-baseline.sh	reach:pre-bash-stash	-	-
 scripts/hooks/record-read-clamp.sh	pending	-	-
 scripts/hooks/record-subagent-state.sh	spy-only:subagent-start:allow-path-only	-	-
 scripts/hooks/refresh-statusline-caches-periodic.sh	spy-only:post-bash:allow-path-only	-	-
-scripts/hooks/require-quiet-run.sh	spy-only:pre-bash:allow-path-only	-	-
 scripts/hooks/rtk-hook-guard.sh	pending	-	-
 scripts/hooks/stop-chief-ask-mirror.sh	spy-only:stop:allow-path-only	-	-
 scripts/hooks/stop-chief-telegram-reply.sh	pending	-	-
@@ -222,12 +211,10 @@ SITES_END
 IFS= read -r -d '' CHILDREN_TABLE <<'CHILDREN_END' || true
 scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
-scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:290
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
-scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:458
