@@ -1983,6 +1983,9 @@ if [ "$hp_rc" -eq 2 ] && grepq "$(cat "$HP/out.txt")" 'claude/ui-ux-pro-max: DRI
 if grepq "$(cat "$HP/out.txt")" 'codex/diagram-design: CURRENT'; then ok "harness plugins: codex diagram-design is compared and CURRENT"; else bad "harness plugins: codex diagram-design not compared"; fi
 rm -rf "$HP"
 
+opt_out="$(bash "$SCRIPT" --json 2>&1)"; opt_rc=$?
+if [ "$opt_rc" -eq 64 ] && grepq "$opt_out" "unknown option --json"; then ok "an option it does not know is refused before any work"; else bad "an unknown option ran the whole check (rc=$opt_rc): $opt_out"; fi
+
 echo ""
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed."; exit 1; fi
 echo "all checks passed."

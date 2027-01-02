@@ -101,7 +101,7 @@ cmd_report() {
 write_shim() {
     {
         printf '#!/usr/bin/env bash\n# counting gh shim, installed by gh-graphql-callers.sh run (child tree only)\n'
-        declare -f ghq_bucket_of gqlc_cost gqlc_caller
+        declare -f ghq_bucket_of _ghq_bucket gqlc_cost gqlc_caller
         cat <<'SHIM'
 real=""
 IFS=:

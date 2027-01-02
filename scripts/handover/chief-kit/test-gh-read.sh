@@ -1031,7 +1031,19 @@ printf '%s|%s|%s\n' "${_GHR_TOK+set}" "${_GHR_TOK2+set}" "$(sort -u "$SCAN_SINK"
 STUB
 } > "$W/wallet/later-child"
 mkdir -p "$W/wallet-dn"
-{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet-dn/first.leak")" 'if [ ! -e "$SCAN_SINK" ]; then : > "$SCAN_SINK"' "$SCAN_LOOP" 'fi' "$(printf 'exec %q "$@"' "$(command -v dirname)")"; } > "$W/wallet-dn/dirname"
+for p in dirname timeout gtimeout git jq; do
+    real="$(type -P "$p")" || continue
+    { printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet-dn/first.leak")" 'if [ ! -e "$SCAN_SINK" ]; then : > "$SCAN_SINK"' "$SCAN_LOOP" 'fi' "$(printf 'exec %q "$@"' "$real")"; } > "$W/wallet-dn/$p"
+    chmod +x "$W/wallet-dn/$p"
+done
+mkdir -p "$W/wallet-few"
+few=(awk cut dirname)
+# shellcheck disable=SC2016
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -lt 5 ] || few+=(date)
+for p in "${few[@]}"; do
+    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$p" "$W/wallet-few/started" "$(type -P "$p")" > "$W/wallet-few/$p"
+    chmod +x "$W/wallet-few/$p"
+done
 cat > "$W/wallet/gh" <<STUB
 #!/usr/bin/env bash
 compgen -e >> "$W/wallet/gh.env"
@@ -1042,7 +1054,7 @@ done
 echo checked >> "$W/wallet/gh.checked"
 exec "$W/bin/gh" "\$@"
 STUB
-chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh" "$W/wallet/later-child" "$W/wallet-dn/dirname"
+chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh" "$W/wallet/later-child"
 WGHLOG="$W/wallet-gh.log"
 in_wallet() {
     : > "$W/wallet.log"; : > "$WGHLOG"; : > "$W/wallet/gh.env"; : > "$W/wallet/gh.leak"; : > "$W/wallet/wallet.leak"; : > "$W/wallet/gh.checked"; : > "$W/bus.log"
@@ -1199,6 +1211,13 @@ rm -f "$W/wallet-dn/first.leak"
 LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK=$READTOK _GHR_TOK2=$READTOK2 PATH="$W/wallet-dn:$MACSEC$W/wallet:$PATH" bash "$HELPER" run view 5
 check "X7 both names exported with fixture tokens on entry: the first child gh-read starts names neither (only the LEAK_PROBE control)" "LEAK_PROBE" "$(leaks "$W/wallet-dn/first.leak")"
 check "X7a and the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+
+: > "$W/wallet-few/started"
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env PATH="$W/wallet-few:$MACSEC$W/wallet:$PATH" bash "$HELPER" run view 5
+check "X8 one question starts no awk, cut or dirname, and no date from bash 5 on" "" "$(sort "$W/wallet-few/started" | uniq -c)"
+check "X8a and the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; _ghr_load; _ghr_class read "$_GHR_TOK" | wc -w | tr -d " "' _ "$HELPER"
+check "X9 check-ci.sh asks for a token's class and gets one word" "1" "$(cat "$W/out")"
 
 mkdir -p "$W/tmpbin" "$W/home-tmp"
 cat > "$W/tmpbin/gh" <<'STUB'

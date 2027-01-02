@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a GitHub read goes to the read token of another account than the main token's, REST and GraphQL alike, and whose a token is gets asked once.
 # verify: fix
-# mutate: scripts/lib/gh-read.sh::_ghr_class() {::+14
+# mutate: scripts/lib/gh-read.sh::_ghr_main_and_class() {::+14
 # not-shown: the real accounts and their counts (gh is a stub and the tokens are made up); which count falls on a station is looked at after the merge (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 set -u
 

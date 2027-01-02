@@ -3,7 +3,8 @@
 # Only prim_-prefixed state and the five public functions are installed.
 # Paths must be in caller-controlled directories on one local host.
 
-prim_lib_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
+case "${BASH_SOURCE[0]}" in */*) prim_lib_dir="${BASH_SOURCE[0]%/*}" ;; *) prim_lib_dir=. ;; esac
+case "$prim_lib_dir" in /*) ;; *) prim_lib_dir="$PWD/$prim_lib_dir" ;; esac
 
 atomic_write() (
     [ "$#" -eq 1 ] && [ -n "$1" ] || exit 2
