@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-worker-folder.sh: a worker's folder limits its tools, and none of that gets into its commits.
+# Promise: a worker gets only the tools its task needs, and none of the files that limit it gets into its commits.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/prim.sh

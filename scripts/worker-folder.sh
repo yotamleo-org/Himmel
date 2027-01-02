@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # worker-folder.sh: a folder for one worker, with the tools it may use. The chief skill calls it before it starts a worker there.
-set -euo pipefail
+set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 USAGE='Usage: worker-folder.sh <type/short-name> <claude|codex|cursor|grok|other> [--tools "<Tool, Tool>"] [--read <commit>]
 
 Makes a worktree with the branch <type/short-name> and prints its folder.
@@ -42,37 +42,38 @@ if [ -n "$commit" ]; then
     if base="$(git -C "$main" merge-base "$ref" "$sha" 2>/dev/null)"; then break; fi
   done
   [ -n "$base" ] || die "no main branch found to compare with"
-  git -C "$main" worktree add -q --detach "$folder" "$sha"
-  change="$(git -C "$folder" rev-parse --absolute-git-dir)/change.diff"
-  git -C "$folder" diff "$base" "$sha" > "$change"
-  bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$main" "$folder"
+  git -C "$main" worktree add -q --detach "$folder" "$sha" || die "no folder made at $folder"
+  change="$(git -C "$folder" rev-parse --absolute-git-dir)/change.diff" || die "$folder is no worktree"
+  git -C "$folder" diff "$base" "$sha" > "$change" || die "the difference could not be written to $change"
+  bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$main" "$folder" || die "the local settings did not reach $folder"
 else
-  bash "$SCRIPT_DIR/_new-worktree.sh" "$branch" >&2
+  bash "$SCRIPT_DIR/_new-worktree.sh" "$branch" >&2 || die "no folder made for $branch"
   [ -d "$folder" ] || die "the worktree is not at $folder"
 fi
 
-# Git ignores the file in this folder alone, so the worker does not commit it.
-own_file() {
+no_limits() { die "the folder is there ($folder), but without limits on tools: $1"; }
+file_git_ignores_here() {
   local dir="$folder/${1%/*}"
   [ ! -L "$dir" ] && [ ! -e "$folder/$1" ] && [ ! -e "$dir/.gitignore" ] \
-    || die "the folder is there ($folder), but without limits on tools: the project has its own $1 or ${1%/*}/.gitignore"
-  mkdir -p "$dir"
-  printf '%s\n' .gitignore "${1##*/}" > "$dir/.gitignore"
-  cat > "$folder/$1"
+    || no_limits "the project has its own $1 or ${1%/*}/.gitignore"
+  if ! { mkdir -p "$dir" && printf '%s\n' .gitignore "${1##*/}" > "$dir/.gitignore" && cat > "$folder/$1"; }; then
+    no_limits "$1 could not be written"
+  fi
 }
 settings="$folder/.claude/settings.local.json"
 change_settings() {
   local now='{}'
-  mkdir -p "$folder/.claude"
   [ ! -s "$settings" ] || now="$(cat "$settings")"
-  jq "$@" <<< "$now" > "$settings"
+  if ! now="$(jq "$@" <<< "$now")" || ! mkdir -p "$folder/.claude" || ! printf '%s\n' "$now" > "$settings"; then
+    no_limits "$settings could not be changed"
+  fi
 }
 has() { case ",${tools// /}," in *,"$1"*) return 0 ;; *) return 1 ;; esac; }
 case "$agent" in
   claude)
-    # Without this tool a worker whose test still runs ends its turn, and its real report wakes nobody.
-    ! has Bash || has mcp__t3-code__t3_background_wait || tools="$tools, mcp__t3-code__t3_background_wait"
-    own_file .claude/agents/himmel-worker.md <<F
+    wait_for_a_running_test=mcp__t3-code__t3_background_wait
+    ! has Bash || has "$wait_for_a_running_test" || tools="$tools, $wait_for_a_running_test"
+    file_git_ignores_here .claude/agents/himmel-worker.md <<F
 ---
 name: himmel-worker
 description: The worker of this folder.
@@ -83,7 +84,6 @@ F
     change_settings '.agent = "himmel-worker"'
     ;;
   cursor|grok)
-    # Both obey the deny rules of Claude Code. A rule on Edit refuses Write and Delete too, so either name keeps all three.
     deny=()
     has Bash || deny+=(Bash)
     has Edit || has Write || deny+=(Edit Write)
@@ -96,7 +96,7 @@ F
   codex)
     web=disabled
     ! has WebSearch || web=live
-    own_file .codex/config.toml <<F
+    file_git_ignores_here .codex/config.toml <<F
 web_search = "$web"
 [agents]
 enabled = false
