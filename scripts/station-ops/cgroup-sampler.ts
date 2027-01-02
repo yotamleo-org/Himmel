@@ -22,7 +22,7 @@ export type Procs = Record<string, Proc[]>;
 type Owners = Record<string, { id: string; title: string }[]>;
 export type Starts = { unit: string; name: string; share: number }[];
 export type Alert = { cause: "overload" | "scans" | "machine" | "starts"; command?: string; unit: string; text: string };
-export type Options = { cpus?: number; procs?: Procs; starts?: Starts; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
+export type Options = { cpus?: number; procs?: Procs; starts?: Starts; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; kernelLog?: (since: string) => string | null; ownersBefore?: Owners; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
 const UI_UNIT = "himmel-ui.service";
@@ -370,6 +370,44 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
 }
 
+const KILL = /^(\d+\.\d+) \S+ kernel: oom-kill:.*,task_memcg=([^,]*),task=(.*),pid=\d+,uid=\d+$/;
+const AGENT_SCOPE = /\/app-t3code-agents\.slice\/[^/]+\/(t3code-([a-z]+)-[0-9a-z]+\.scope)$/;
+type Kills = { told: number; at: number; late?: boolean };
+type Killed = { unit: string; text: string };
+
+function killedLine([, at, group, task]: string[], owners: Owners): Killed {
+  const when = `at ${new Date(Number(at) * 1000).toTimeString().slice(0, 8)} to get memory`;
+  const [, unit, agent] = AGENT_SCOPE.exec(group) ?? [];
+  if (!unit) return { unit: "station", text: `The kernel killed a program that belongs to no agent ${when}.` };
+  if (task !== agent) return { unit, text: `The kernel killed a program of an agent ${when}: ${ownerOf(owners, unit)}. If its thread stands still, wake it with a message.` };
+  return { unit, text: `The kernel killed an agent ${when}: ${ownerOf(owners, unit)}. Its turn and its background commands ended: wake it with a message to its thread.` };
+}
+
+/** The kills since the last ones told, oldest first. A kill the log does not hold yet is looked for once more at the next sample. */
+function killed(p: Probes, prev: Row | undefined, cur: Row, owners: Owners, log: (since: string) => string | null): { kills: Kills | null; lines: Killed[] } {
+  const was = prev?.boot_id === cur.boot_id ? (prev.kills as Kills | null | undefined) : undefined;
+  const count = () => Number(/^oom_kill (\d+)$/m.exec(p.readText("/proc/vmstat") ?? "")?.[1] ?? NaN);
+  let total = count();
+  if (Number.isNaN(total)) return { kills: was ?? null, lines: [] };
+  if (!was) return { kills: { told: total, at: Date.parse(cur.ts) / 1000 }, lines: [] };
+  if (total <= was.told) return { kills: { told: total, at: Math.max(was.at, Date.parse(prev!.ts) / 1000) }, lines: [] };
+  let text: string | null = null, settled = false;
+  for (let reads = 0; reads < 4 && !settled; reads++) {
+    text = log(new Date(was.at * 1000).toISOString());
+    const after = count();
+    settled = after === total;
+    total = after;
+  }
+  if (!settled) return { kills: was, lines: [] };
+  const n = total - was.told;
+  const found = (text ?? "").split("\n").map((l) => KILL.exec(l)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) > was.at).slice(0, n);
+  const lines = found.map((m) => killedLine(m, owners)), missing = n - found.length, at = Number(found.at(-1)?.[1] ?? was.at);
+  if (!missing) return { kills: { told: total, at }, lines };
+  if (text !== null && !was.late) return { kills: { told: was.told + found.length, at, late: true }, lines };
+  lines.push({ unit: "station", text: `The kernel killed ${missing} ${missing === 1 ? "program" : "programs"} to get memory in the last minutes, and its log does not say which.` });
+  return { kills: { told: total, at: Date.parse(cur.ts) / 1000 }, lines };
+}
+
 const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
 function lintOf(x: Proc, at: Map<number, Proc>): number | null {
   let root: number | null = null;
@@ -675,6 +713,11 @@ function readJournal(unit: string, since: string): string | null {
   return r.status === 0 ? r.stdout : null;
 }
 
+function readKernelLog(since: string): string | null {
+  const r = spawnSync("journalctl", ["--dmesg", `--since=@${Math.floor(Date.parse(since) / 1000)}`, "--grep=^oom-kill:", "--output=short-unix", "--no-pager"], { encoding: "utf8", timeout: 5000 });
+  return r.status === 0 ? r.stdout : null;
+}
+
 function keptAsNews(env: Env, ts: string, text: string): boolean {
   if (!existsSync(newsFile(env))) return false;
   try {
@@ -684,6 +727,15 @@ function keptAsNews(env: Env, ts: string, text: string): boolean {
     console.error(`cgroup-sampler: news not written: ${(e as Error).message}`);
     return false;
   }
+}
+
+function noteKills(o: Options, p: Probes, prev: Row | undefined, row: Row, owners: Owners): string[] {
+  const { kills, lines } = killed(p, prev, row, owners, o.kernelLog ?? readKernelLog);
+  row.kills = kills;
+  return lines.map(({ unit, text }) => {
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit, class: prev?.groups[unit]?.class ?? "unknown", cause: "memory-kill", threads: owners[unit]?.map((t) => t.id) ?? [], reason: text });
+    return text;
+  });
 }
 
 export function tick(o: Options): Row {
@@ -706,6 +758,7 @@ export function tick(o: Options): Row {
       lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
   }
+  lines.push(...noteKills(o, p, prev, row, { ...o.ownersBefore, ...Object.fromEntries(Object.entries(owners).filter(([, t]) => t.length)) }));
   const fresh = [...loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length), ...manyStarts(history, row, owners)].filter((a) =>
     !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < (a.cause === "starts" ? STARTS_AGAIN_MS : DEDUP_MS)));
   for (const a of fresh) {
@@ -743,6 +796,7 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
   }
   let nextDue: number | null = null;
   let startsPerS = 0;
+  let ownersBefore: Owners = {};
   for (let n = 0; ; n++) {
     const woke = advanceDeadline(nextDue, Math.trunc(performance.now()));
     nextDue = woke.nextDue;
@@ -752,8 +806,9 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
       const window = o.once || n === 0 ? 0 : STOP_WINDOW_MS;
       const starts = startsPerS > STARTS_LOOK ? await watchStarts(defaultProbes(), window) : undefined;
       if (!starts) await Bun.sleep(window);
-      const row = tick({ env: o.env, stopped: Object.keys(procs), procs, starts, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
+      const row = tick({ env: o.env, stopped: Object.keys(procs), procs, starts, ownersBefore, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
       startsPerS = Number(row.starts_per_s) || 0;
+      ownersBefore = readOwners(o.env);
     } catch (e) {
       console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
     }

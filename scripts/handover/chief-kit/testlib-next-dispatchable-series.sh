@@ -31,7 +31,6 @@ S1FAM=$6
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
 
 TAB=$'\t'
-searches() { SEARCHED="$(grep -c -e "--search $1 " "$GH_ARGS")"; }
 export HIMMEL_CONFIG_DIR="$WORK/no-conf"
 APP='Edit scripts/config-ui/app.js please.'
 
@@ -1245,6 +1244,7 @@ mk HIMMEL-9602 "IN CI" Medium '[]' '[]' '[]' "in ci, not on local main" "Edit sc
 M="$M_SAVE"
 printf '4300\tfix(x): [HIMMEL-9601] merged\tfix/himmel-9601-m\n' > "$WORK/merged9.tsv"
 : > "$PRS_TSV"
+searches() { SEARCHED="$(grep -c -e "--search $1 " "$GH_ARGS")"; }
 run9() {
     NEXT_DISPATCH_MIRROR="$M9" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$1" NEXT_DISPATCH_MAIN_REF="$2" MERGED_TSV="$3" bash "$SUT" --resume-only --workers-from "$WORK/fleet6.json" 2>/dev/null
 }
