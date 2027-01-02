@@ -27,8 +27,8 @@ The first run gave the reader of ten changes the code from before the fault. Fiv
 This takes a full clone of Himmel and a signed-in `claude`; it reads 96 changes and then grades them.
 
 ```bash
-python3 scripts/eval/review-panel/reader_run.py --repo . --rev origin/main --work ../reader-trial/work --out ../reader-trial/opus-new --model claude-opus-5-6
-python3 scripts/eval/review-panel/reader_grade.py --repo . --rev origin/main --work ../reader-trial/work --out ../reader-trial/opus-new --model claude-fable-5-2
+HIMMEL_BILLED_OK=1 python3 scripts/eval/review-panel/reader_run.py --repo . --rev origin/main --work ../reader-trial/work --out ../reader-trial/opus-new --model claude-opus-5-6
+HIMMEL_BILLED_OK=1 python3 scripts/eval/review-panel/reader_grade.py --repo . --rev origin/main --work ../reader-trial/work --out ../reader-trial/opus-new --model claude-fable-5-2
 python3 scripts/eval/review-panel/reader_table.py ../reader-trial/opus-new
 ```
 

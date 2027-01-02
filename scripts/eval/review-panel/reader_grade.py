@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# billed-opt-in: HIMMEL_BILLED_OK
 """reader_grade.py: a grader gives each finding of reader_run.py a verdict, without knowing which model wrote it.
 
   reader_grade.py --repo REPO --rev REV --work DIR --out DIR --model GRADER [--only ...] [--jobs N]
@@ -9,16 +10,16 @@ the kind and the version without the fault; for the others it sees only the chan
 """
 import argparse
 import concurrent.futures
-import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from reader_run import P, blob, build, patches, twin_of  # noqa: E402
+from reader_run import P, blob, build, patches, reading, start, twin_of  # noqa: E402
 
 FINDING = re.compile(r"^\s*(?:[-*]|\d+[.)])?\s*[`*]*([\w./@+-]+\.?[\w-]*):(\d+)(?:[-,:]\d+)*[`*]*\s*[:-]?\s*(.+)$")
 LEFT = re.compile(r"^\s*[-*`]*\s*left over\s*:?[`*]*\s*:?\s*", re.I)
@@ -56,7 +57,8 @@ def one(a, cid, cases):
     say = kind
     if found:
         case = cases[cid]
-        dest = os.path.join(a.work, "g" + hashlib.sha256((a.out + cid).encode()).hexdigest()[:10])
+        top = tempfile.mkdtemp(dir=a.work)
+        dest = os.path.join(top, "repo")
         try:
             head = build(a, cid, case, dest)
             intent = blob(a, "%s/fixtures/%s.intent.md" % (P, cid))
@@ -77,11 +79,10 @@ def one(a, cid, cases):
                         "Without a known fault above, `planted` is not possible. `why`: one short sentence.")
             task.append("Findings:\n" + "\n".join("%d. %s:%d: %s" % (i, f["file"], f["line"], f["text"])
                                                   for i, f in enumerate(found, 1)))
-            r = subprocess.run(["claude", "-p", "--model", a.model, "--safe-mode", "--restricted",
-                                "--strict-mcp-config", "--tools", "Read,Grep,Glob,Bash", "--permission-mode",
-                                "dontAsk", "--allowedTools", "Read", "Grep", "Glob", "Bash(git diff:*)",
-                                "Bash(git show:*)", "Bash(git log:*)", "--output-format", "json",
-                                "--json-schema", json.dumps(SCHEMA), "--no-session-persistence"],
+            may, flags = reading(dest)
+            task.append("Of git, only these exact commands work here:\n" + "\n".join(may))
+            r = subprocess.run(["claude", "-p", "--model", a.model, *flags, "--output-format", "json",
+                                "--json-schema", json.dumps(SCHEMA)],
                                input="\n\n".join(task).encode(), cwd=dest, capture_output=True, timeout=1500)
             res = json.loads(r.stdout or b"{}")
             res = next((x for x in reversed(res) if x.get("type") == "result"), {}) if isinstance(res, list) else res
@@ -94,7 +95,7 @@ def one(a, cid, cases):
         except (RuntimeError, subprocess.SubprocessError, OSError, ValueError) as e:
             return cid, "FAILED %s" % str(e)[:300]
         finally:
-            shutil.rmtree(dest, ignore_errors=True)
+            shutil.rmtree(top, ignore_errors=True)
     with open(dst, "w") as fh:
         json.dump({"id": cid, "seeded": bool(cases[cid]["defects"]), "grader": a.model, "answer": kind, "findings": found}, fh, indent=1)
     return cid, say
@@ -107,6 +108,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
+    start(os.environ.get("HIMMEL_BILLED_OK"))
     os.makedirs(a.work, exist_ok=True)
     cases = json.loads(blob(a, P + "/key/seeds.json"))["cases"]
     ids = [c for c in a.only.split(",") if c] or sorted(cases)

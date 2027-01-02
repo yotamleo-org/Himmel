@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# billed-opt-in: HIMMEL_BILLED_OK
 """reader_run.py: one model reads the review test set as today's reader does.
 
   reader_run.py --repo REPO --rev REV --work DIR --out DIR --model M [--only case-01,...] [--jobs N]
@@ -17,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 P = "scripts/eval/review-panel"
@@ -25,8 +27,16 @@ TICKET = [(re.compile(rb"(?<![A-Z0-9])(?:HIMMEL|LUNA|SALUS)-(\d+)"), rb"ACME-\1"
           (re.compile(rb"(?<![A-Za-z0-9])Himmel-(\d+)"), rb"Acme-\1")]
 
 
+def start(asked):
+    """Nothing runs without the opt-in, and git works on the folder it is given, not on one the caller's git has set."""
+    if asked != "1":
+        sys.exit("this starts a model for each of up to 96 changes; set HIMMEL_BILLED_OK=1 to go on")
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"):
+        os.environ.pop(name, None)
+
+
 def git(cwd, *a, data=None):
-    r = subprocess.run(["git", "-C", cwd, "-c", "user.name=reader-eval", "-c", "user.email=reader-eval@example.invalid",
+    r = subprocess.run(["git", "-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "user.name=reader-eval", "-c", "user.email=reader-eval@example.invalid",
                         "-c", "commit.gpgsign=false", *a], input=data, capture_output=True)
     if r.returncode:
         raise RuntimeError("git %s: %s" % (a[0], r.stderr.decode(errors="replace")[:400]))
@@ -64,6 +74,25 @@ def not_shown(a, cases):
     return bad
 
 
+def inside(dest, path):
+    """The place of a file of the change in dest; a path or a link that leads out of dest is refused."""
+    p = os.path.realpath(os.path.join(dest, path))
+    if not p.startswith(os.path.realpath(dest) + os.sep):
+        raise RuntimeError("%s lies outside the folder of the change" % path)
+    return p
+
+
+def reading(dest):
+    """What the model may do: read files in its folder, and these exact git commands. An open `git diff` could also read
+    and write files elsewhere."""
+    may = ["git diff main...change", "git diff --stat main...change", "git log --oneline"]
+    for f in git(dest, "diff", "--name-only", "main...change").decode().splitlines():
+        may += ["git diff main...change -- " + f, "git show main:" + f]
+    return may, ["--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Bash",
+                 "--permission-mode", "dontAsk", "--allowedTools", "Read", "Grep", "Glob",
+                 *("Bash(%s)" % c for c in may), "--no-session-persistence"]
+
+
 def before_of(patch, dest):
     """A made-up case has no base commit: a file it changes is written from the old side of its diff, lines that the
     diff leaves out as empty lines."""
@@ -75,7 +104,7 @@ def before_of(patch, dest):
         for h in re.finditer(r"(?m)^@@ -(\d+)(?:,(\d+))? .*\n((?:[ +\-\\].*\n?|\n)*)", part):
             lines += [""] * (int(h[1]) - 1 - len(lines))
             lines += [x[1:] for x in h[3].splitlines() if x[:1] in ("", " ", "-")][:int(h[2] or 1)]
-        p = os.path.join(dest, m[1])
+        p = inside(dest, m[1])
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w") as fh:
             fh.write("\n".join(lines) + "\n")
@@ -92,7 +121,7 @@ def build(a, cid, case, dest):
         if tar.wait():
             raise RuntimeError("archive of %s failed" % case["base"])
         for f in re.findall(rb"^diff --git a/([^ ]+) b/", patch, re.M):
-            p = os.path.join(dest, f.decode())
+            p = inside(dest, f.decode())
             if os.path.isfile(p):
                 data = open(p, "rb").read()
                 for rx, new in TICKET:
@@ -115,21 +144,18 @@ def one(a, cid, case, skill):
     out = os.path.join(a.out, cid + ".jsonl")
     if os.path.exists(out):
         return cid, "kept"
-    dest = os.path.join(a.work, "c" + hashlib.sha256((a.out + a.model + cid).encode()).hexdigest()[:10])
-    if os.path.exists(dest):
-        shutil.rmtree(dest)
+    top = tempfile.mkdtemp(dir=a.work)
+    dest = os.path.join(top, "repo")
     try:
         head = build(a, cid, case, dest)
         intent = blob(a, "%s/fixtures/%s.intent.md" % (P, cid))
         request = intent.decode() if intent else "No request was written down for this change."
+        may, flags = reading(dest)
         prompt = ("%s\n\n---\nThe change to read: branch `change`, commit %s. Main branch: `main`. Work only in this "
-                  "folder.\n\nThe request it was made for:\n\n%s\n" % (skill, head, request))
+                  "folder. Of git, only these exact commands work here:\n%s\n\nThe request it was made for:\n\n%s\n" % (
+                      skill, head, "\n".join(may), request))
         t0 = time.time()
-        r = subprocess.run(["claude", "-p", "--model", a.model, "--safe-mode", "--restricted", "--strict-mcp-config",
-                            "--tools", "Read,Grep,Glob,Bash", "--permission-mode", "dontAsk",
-                            "--allowedTools", "Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git show:*)",
-                            "Bash(git log:*)", "--output-format", "stream-json", "--verbose",
-                            "--no-session-persistence"],
+        r = subprocess.run(["claude", "-p", "--model", a.model, *flags, "--output-format", "stream-json", "--verbose"],
                            input=prompt.encode(), cwd=dest, capture_output=True, timeout=1500)
         secs = round(time.time() - t0, 1)
         rows = [json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")]
@@ -146,7 +172,7 @@ def one(a, cid, case, skill):
     except (RuntimeError, subprocess.SubprocessError, OSError) as e:
         return cid, "FAILED %s" % str(e)[:300]
     finally:
-        shutil.rmtree(dest, ignore_errors=True)
+        shutil.rmtree(top, ignore_errors=True)
 
 
 def main():
@@ -157,6 +183,7 @@ def main():
     ap.add_argument("--text", help="another instruction for the reader, to try it")
     ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
+    start(os.environ.get("HIMMEL_BILLED_OK"))
     for d in (a.work, a.out):
         os.makedirs(d, exist_ok=True)
     cases = json.loads(blob(a, P + "/key/seeds.json"))["cases"]

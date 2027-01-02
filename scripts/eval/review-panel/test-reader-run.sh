@@ -14,6 +14,7 @@ mkdir -p "$T/bin" "$T/out/stand-in"
 cat > "$T/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat > /dev/null
+printf '%s\n' "$*" >> "${0%/*}/../calls"
 change="$(git diff main...change)"
 case " $* " in
 *" --json-schema "*)
@@ -32,11 +33,13 @@ echo "Read the change." > "$T/text.md"
 
 run() {
     local script="$1" repo="$2"; shift 2
-    PATH="$T/bin:$PATH" python3 "$HERE/$script" --repo "$repo" --rev HEAD --work "$T/work" --out "$T/out/stand-in" --model stand-in "$@"
+    HIMMEL_BILLED_OK="${BILLED-1}" PATH="$T/bin:$PATH" python3 "$HERE/$script" --repo "$repo" --rev HEAD --work "$T/work" --out "$T/out/stand-in" --model stand-in "$@"
 }
 cases=delta-01,delta-08,delta-10
 run reader_run.py "$REPO" --text "$T/text.md" --only "$cases" > "$T/read.log" 2>&1
 ok "three changes are read" $?
+grep -q 'Bash(git diff main...change)' "$T/calls" && ! grep -qE 'Bash\([^)]*\*' "$T/calls"
+ok "the model may run exact git commands only" $?
 grep -q 'compares the output with itself' "$T/out/stand-in/delta-01.jsonl"
 ok "the reader of a delta case gets the patch that holds the fault" $?
 grep -q '"result": "none"' "$T/out/stand-in/delta-08.jsonl"
@@ -47,6 +50,11 @@ ok "three answers are graded" $?
 row="$(python3 "$HERE/reader_table.py" "$T/out/stand-in" | tail -1)"
 case "$row" in *'50 % (1 of 2;'*'0 % (0 of 1;'*'| 1 of 3 |'*) r=0 ;; *) r=1; echo "$row" ;; esac
 ok "one of two faults found, no wrong finding, one answer that cannot be read" "$r"
+
+for script in reader_run.py reader_grade.py; do
+    ! BILLED=0 run "$script" "$REPO" --only delta-02 > "$T/unasked.log" 2>&1 && grep -q 'HIMMEL_BILLED_OK=1' "$T/unasked.log" && [ ! -e "$T/out/stand-in/delta-02.jsonl" ]
+    ok "$script starts no model without the opt-in" $?
+done
 
 P=scripts/eval/review-panel
 mkdir -p "$T/set/$P/key" "$T/set/$P/fixtures"
