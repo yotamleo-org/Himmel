@@ -915,7 +915,7 @@ run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
 jq -e '[.rows[] | select(.path | startswith("clips."))] | length == 10 and all(.[].page; .blocked // all(.options[]; .blocked))' <<< "$CFG_OUT" >/dev/null \
   || fail "caseU: without a vault the switches and forms should be listed as blocked (got: $CFG_OUT)"
 run_cfg "$repo_root" list clips.form.x
-[ "$CFG_RC" -eq 0 ] && grepq "$CFG_OUT" -F 'No vault is set' || fail "caseU: list of one form should say that no vault is set (got rc=$CFG_RC): $CFG_OUT"
+{ [ "$CFG_RC" -eq 0 ] && grepq "$CFG_OUT" -F 'No vault is set'; } || fail "caseU: list of one form should say that no vault is set (got rc=$CFG_RC): $CFG_OUT"
 run_cfg "$repo_root" help
 grepq "$CFG_OUT" -F 'Links and clips, for every project that uses your vault' || fail "caseU: help should not call clips a setting of the project (got: $CFG_OUT)"
 run_cfg "$fxA" set luna.vaultPath "$vaultU"
