@@ -95,7 +95,7 @@ test("every refusal answers without the value and writes nothing", async () => {
     ["wrong token", { name: "JIRA_API_TOKEN", value: v, op: "set" }, { token: "x".repeat(64) }, 401],
     ["wrong origin", { name: "JIRA_API_TOKEN", value: v, op: "set" }, { origin: "http://evil.example" }, 403],
     ["unknown name", { name: "NOT_A_SECRET", value: v, op: "set" }, {}, 400],
-    ["card key", { name: "FIRECRAWL_API_KEY", value: v, op: "set" }, {}, 400],
+    ["card key", { name: "GEMINI_API_KEY", value: v, op: "set" }, {}, 400],
     ["bad op", { name: "JIRA_API_TOKEN", value: v, op: "dump" }, {}, 400],
     ["no value on set", { name: "JIRA_API_TOKEN", op: "set" }, {}, 400],
     ["value breaks its rule", { name: "JIRA_BASE_URL", value: "http://" + v, op: "set" }, {}, 400],

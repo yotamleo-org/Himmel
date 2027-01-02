@@ -50,7 +50,7 @@ row('a manifest: every entry has collect/validate/store; Jira keys present with 
   for (const k of ['JIRA_BASE_URL', 'JIRA_API_TOKEN']) eq(by[k].store, 'himmel-env', k + ' store');
   for (const k of ['JIRA_EMAIL', 'JIRA_PROJECT_KEY']) eq(by[k], undefined, k + ' is a himmel.conf setting, not a manifest secret');
   eq(by.TELEGRAM_BOT_TOKEN.store, 'bridge-env', 'telegram store');
-  eq(by.FIRECRAWL_API_KEY.collect, 'card');
+  eq(by.GEMINI_API_KEY.collect, 'card');
 });
 
 row('a2 config-only Jira settings are present without exposing their values', () => {
@@ -393,7 +393,7 @@ row('h9 directory mode: group-write passes only for the user\'s private group; w
 });
 
 row('h2 card entries are not writable', () => {
-  let msg = ''; try { store.write('FIRECRAWL_API_KEY', fake(), mk()); } catch (e) { msg = e.message; }
+  let msg = ''; try { store.write('GEMINI_API_KEY', fake(), mk()); } catch (e) { msg = e.message; }
   ok(/card/.test(msg), msg);
 });
 
