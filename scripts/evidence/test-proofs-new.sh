@@ -56,10 +56,13 @@ ok "the issue keeps the names for later nights" "$(grep -cFx '<!-- night-proofs:
 ok "many new failures: ten names and a count" "$(night $(seq 301 312))" \
     "0:open Night proofs: 12 newly failing: 301, 302, 303, 304, 305, 306, 307, 308, 309, 310 and 2 more"
 
-jq -n '[{number: 5, user: {login: "github-actions[bot]"}, body: "x\n<!-- night-proofs: 205 206 -->"},
+jq -n '[{number: 5, user: {login: "github-actions[bot]"}, body: "a proof said <!-- night-proofs: 900 -->\n<!-- night-proofs: 205 206 -->\n"},
     {number: 6, user: {login: "github-actions[bot]"}, body: "<!-- night-proofs: 207 -->"},
+    {number: 3, user: {login: "github-actions[bot]"}, pull_request: {}, body: "<!-- night-proofs: 207 -->"},
     {number: 4, user: {login: "somebody"}, body: "<!-- night-proofs: 208 -->"}]' > "$scratch/issues"
 ok "a proof an open issue names is not told again, an issue whose proofs hold is closed" "$(night 101 205)" "0:close 6"
+ok "what a proof printed into an issue and a pull request count for nothing" "$(night 101 205 900)" "0:close 6
+open Night proofs: 1 newly failing: 900"
 ok "an issue of somebody else counts for nothing" "$(night 205 207 208)" "0:open Night proofs: 1 newly failing: 208"
 
 touch "$scratch/down"

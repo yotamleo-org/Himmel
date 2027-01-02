@@ -18,8 +18,8 @@ names "$failing" > "$work/now" || die "cannot read $failing"
 
 # shellcheck disable=SC2016 # a jq program
 gh api --paginate "repos/$repo/issues?state=open&per_page=100&labels=$label" --jq '.[]
-    | select(.user.login == "github-actions[bot]") | .number as $n
-    | (.body // "" | capture("<!-- night-proofs: (?<p>[^>]*) -->").p) | split(" ")[] | "\($n)\t\(.)"' > "$work/open" ||
+    | select(.user.login == "github-actions[bot]" and .pull_request == null) | .number as $n
+    | (.body // "" | rtrimstr("\n") | split("\n") | last // "" | capture("^<!-- night-proofs: (?<p>[^>]*) -->$").p) | split(" ")[] | "\($n)\t\(.)"' > "$work/open" ||
     die "cannot read the open issues"
 while IFS= read -r issue; do
     awk -F'\t' -v n="$issue" '$1 == n { print $2 }' "$work/open" | sort > "$work/named"
