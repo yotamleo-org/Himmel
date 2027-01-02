@@ -48,7 +48,7 @@ import dns from "node:dns";
 import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
-import { classifyMessage, slugify } from "./lib/telegram-clip.mjs";
+import { classifyMessage, cutTitle, slugify } from "./lib/telegram-clip.mjs";
 import { queueClipNote } from "./lib/clip-queue.mjs";
 import { loadSources, offReason } from "./lib/clip-settings.mjs";
 
@@ -396,7 +396,7 @@ function yamlQuote(s) {
 function clipTitle(label, entry) {
   const t = entry.title || new URL(entry.link).host + new URL(entry.link).pathname.replace(/\/+$/, "");
   const full = label && !t.toLowerCase().includes(label.toLowerCase()) ? `${label}: ${t}` : t;
-  return full.length > 80 ? full.slice(0, 80).trim() : full;
+  return cutTitle(full).trim();
 }
 
 function clipBody(entry) {
