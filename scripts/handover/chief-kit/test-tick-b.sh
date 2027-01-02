@@ -1031,7 +1031,12 @@ case "\$*" in
     *) exec "$W/bin/gh" "\$@" ;;
 esac
 STUB
-    chmod +x "$W/cut-bin/python3" "$W/cut/rmq-sleep.sh" "$W/cut/rmq-fail.sh" "$W/cut/rmq-ok.sh" "$W/cut-bin/gh"
+    cat > "$W/cut-bin/timeout" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *cr_first_sweep*) [ -z "\${CUT_LIMIT:-}" ] || echo "\$3" > "\$CUT_LIMIT" ;; esac
+exec "$(command -v timeout)" "\$@"
+STUB
+    chmod +x "$W/cut-bin/timeout" "$W/cut-bin/python3" "$W/cut/rmq-sleep.sh" "$W/cut/rmq-fail.sh" "$W/cut/rmq-ok.sh" "$W/cut-bin/gh"
     git -C "$W/repo" init -q 2>/dev/null
     git -C "$W/repo" remote add origin https://github.com/acme/repo.git
     printf '# chief\nrelease: R8843\n' > "$W/handover/cut-chief.md"
@@ -1068,9 +1073,10 @@ STUB
     cut_crf="$(CUT_CRF_SLEEP=1.5 TICK_CRFIRST_FLOOR_SEC=1 TICK_DEADLINE_SEC=2 cut_tick)"
     cut_exit 'a tick whose CI-release sweep the bound cuts'
     contains '(8843) a CI-release sweep the bound cuts prints crfirst=?' "$cut_crf" ' crfirst=?'
-    cut_crf="$(CUT_CRF_SLEEP=6 TICK_DEADLINE_SEC=20 cut_tick)"
-    cut_exit 'a tick whose sweep needs more than its share of the time left'
-    contains '(8843) a sweep that needs more than its share of the time left still finishes and prints its heads' "$cut_crf" ' crfirst=#3101:cheap-red:'
+    cut_crf="$(CUT_LIMIT="$W/cut/limit" TICK_CRFIRST_FLOOR_SEC=50 cut_tick)"
+    cut_exit 'a tick whose sweep gets its floor'
+    contains '(8843) a sweep whose share of the time left is under its floor gets the floor' "limit=$(cat "$W/cut/limit")." 'limit=50.'
+    contains '(8843) and prints its heads' "$cut_crf" ' crfirst=#3101:cheap-red:'
     cut_crf="$(CUT_CRF_FAIL=1 cut_tick)"
     cut_exit 'a tick whose sweep cannot read the pull request'
     contains '(14878) a sweep that cannot read a pull request prints crfirst=?' "$cut_crf" ' crfirst=?'

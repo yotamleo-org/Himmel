@@ -657,7 +657,7 @@ export LE_SLEEP_PID="$W/sleep.pid"
 HIMMEL_FLAG_AUTO_GO=0 LE_AUTOGO="$W/autogo-sleep" LE_DRYRUN_BOUND=2 runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N2078"
 check "17.1 a hung dry run: rc" "$rc" 10
 check "17.1 a hung dry run: ESCALATE marker-READY" "$out" "ESCALATE marker-READY"
-check "17.1 a hung dry run is cut before it ends" "$([ -e "$LE_SLEEP_PID.ended" ] && echo ended || echo cut)" cut
+check "17.1 a hung dry run does not hold up the escalation" "$([ -e "$LE_SLEEP_PID.ended" ] && echo waited || echo free)" free
 if timeout --version >/dev/null 2>&1; then
     i=0; while [ "$i" -lt 50 ] && [ ! -s "$LE_SLEEP_PID" ]; do sleep 0.1; i=$((i+1)); done
     check "17.1b the sleeping dry run started" "$([ -s "$LE_SLEEP_PID" ] && echo yes || echo no)" yes
