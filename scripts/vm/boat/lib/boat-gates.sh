@@ -28,7 +28,7 @@ def records($gate):
       elif (.decision == "yes" or .decision == "no") and (.date | type) == "string"
         and (.recorded_by == "operator" or (.recorded_by == "chief" and ((.quote_ref // "") | tostring) != "")) then .
       else error("bad record") end
-    | .epoch = (.date | epoch) | if ($now | type) != "number" or .epoch > $now then error("a later date") else . end];
+    | .epoch = (.date | epoch) | if .epoch > $now then error("a later date") else . end];
 def latest($gate; asked):
     (try {all: records($gate)} catch {refused: "malformed"})
     | if .refused then . else .all | map(select(asked)) | (map(.epoch) | max) as $last | map(select(.epoch == $last))
@@ -143,13 +143,14 @@ boat_plan_limits() {
 }
 
 boat_gates_ask() {
-    local f
+    local f now="$BOAT_NOW"
     local -a files=()
+    [[ "$now" =~ ^[0-9]+$ ]] || now=-1e99
     for f in "$BOAT_GATES_DIR"/*.json; do
         [ -f "$f" ] || continue
         files+=(--rawfile "file${#files[@]}" "$f")
     done
-    jq -cnr ${files[@]+"${files[@]}"} --arg account "$BOAT_ACCOUNT" --argjson now "$BOAT_NOW" --arg at "" --arg plan "${2:-}" --arg key "${3:-}" "$BOAT_GATES_JQ $1" 2>/dev/null
+    jq -cnr ${files[@]+"${files[@]}"} --arg account "$BOAT_ACCOUNT" --argjson now "$now" --arg at "" --arg plan "${2:-}" --arg key "${3:-}" "$BOAT_GATES_JQ $1" 2>/dev/null
 }
 
 boat_gate_latest() {

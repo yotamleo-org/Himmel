@@ -290,7 +290,8 @@ yes_record newer go-live paid100 2026-12-18T24:00:00Z; refused_record "an hour t
 yes_record newer go-live paid100 $'2026-12-18T10:00:00Z\n'; refused_record "a date with a second line"
 yes_record newer go-live paid100 $'later\n2026-12-18T10:00:00Z'; refused_record "a date in the second line"
 yes_record newer go-live paid100 2026-12-18T10:00:00Z
-clock_now='[]'; refused_record "a clock that is no number"; clock_now=1797768000
+for clock_now in '[]' 1797768000.5 ''; do refused_record "the clock '$clock_now'"; done
+clock_now=1797768000
 yes_record newer go-live other 2026-12-18T10:00:00Z; refused_record "an unknown plan"
 : >"$gr/gates/newer.json"; refused_record "an empty file"
 echo '{"gate":"other"} {"gate":"other"}' >"$gr/gates/newer.json"; refused_record "a file with two records"
