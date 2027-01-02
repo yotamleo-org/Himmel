@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realp
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeCacheReadings, claudeOptOutState, defaultClaudeCachePath, formatMeasured, guardState, optOutWinsLine, readCodexBankCache, spentNote } from './bank-status-core.mjs';
+import { claudeCacheReadings, claudeOptOutState, currentAccountHash, defaultClaudeCachePath, formatMeasured, guardState, optOutWinsLine, readCodexBankCache, spentNote } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, isDormant, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
@@ -1050,11 +1050,13 @@ export function readProviderHealth(path = providerHealthPath()) {
   }
 }
 
+const ofAnotherAccount = (provider, row) => provider === 'anthropic' && row.account && (currentAccountHash(process.env) ?? row.account) !== row.account;
+
 export function activeCooldowns(providers, now = Date.now()) {
   const out = new Map();
   for (const [provider, row] of Object.entries(providers ?? {})) {
     const until = Date.parse(row?.cooldown_until);
-    if (Number.isFinite(until) && until > now) out.set(provider, row.cooldown_until);
+    if (Number.isFinite(until) && until > now && !ofAnotherAccount(provider, row)) out.set(provider, row.cooldown_until);
   }
   return out;
 }
