@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/test-open-resume-notes.sh - suite: open-resume-notes.sh, the one owner of
 # "which resume notes still owe a relaunch".
-#
-# Platform guard: Linux bash 3.2+ (GNU date -d), as the owner itself.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/open-resume-notes.sh"
 QL="$HERE/../queue-lock.sh"
+. "$HERE/../../lib/portable-time.sh" || exit 1
 VECTORS="$HERE/fixtures/open-notes-trailers.tsv"
 TAB=$'\t'
 
@@ -28,14 +27,14 @@ alive() { local s; s="$(ps -o stat= -p "$1" 2>/dev/null)" || return 1; case "$s"
 count_notes() { grep -c "^NOTE$TAB" <<<"$OUT" || true; }
 
 NOW_ISO="2026-11-26T12:00:00Z"
-NOW="$(date -u -d "$NOW_ISO" +%s)"
 CUR_ISO="2026-11-26T11:00:00Z"
 
 set_fixture_utc() {
     local stamp="${1//[-:TZ]/}"
     TZ=UTC0 touch -t "${stamp:0:12}.${stamp:12:2}" "$2"
 }
-
+: > "$W/now"; set_fixture_utc "$NOW_ISO" "$W/now"
+NOW="$(portable_mtime "$W/now")"
 
 cat > "$W/sweep" <<'EOF'
 #!/usr/bin/env bash
