@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """own-review.py: a review by the user's own reviewer file. Page: docs/guide/lead-and-worker.md
 
-Usage: own-review.py check <file> [<model>]                            what would be used from that file, one JSON line
+Usage: own-review.py check <file> [<model>]                            the model that file would run on
        own-review.py start <branch> <full commit> <request file>       prepares a review, prints its number, model and task file
        own-review.py answer <number> <thread> <model that wrote it>    reads the answer from T3 Code's record and notes a "none"
        own-review.py models                                            order (read from stdin), measured models, those T3 Code offers, one JSON line
@@ -207,8 +207,7 @@ def models():
 
 
 def check(name, model=""):
-    path = find(name)
-    print(json.dumps({"file": str(path), "model": read_file(path, model)[1]}))
+    print(read_file(find(name), model)[1])
 
 
 if __name__ == "__main__":

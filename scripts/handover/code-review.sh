@@ -98,7 +98,7 @@ set_own() {
     case "$1$model" in *[\"\\]*|*$'\n'*) echo "code-review: a quote, a backslash or a line break in the path is not possible" >&2; return 2 ;; esac
     [ "$model" != - ] || model=""
     found="$(python3 "$here/own-review.py" check "$1" ${model:+"$model"})" || return 2
-    git config --local himmel.reviewerFile "$1" && git config --local himmel.reviewerModel "$(jq -r .model <<< "$found")" && git config --local himmel.reviewerFor "$3" || return 2
+    git config --local himmel.reviewerFile "$1" && git config --local himmel.reviewerModel "$found" && git config --local himmel.reviewerFor "$3" || return 2
   fi
   settings
 }
