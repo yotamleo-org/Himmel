@@ -321,6 +321,7 @@ scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	212
 scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
+scripts/cr/test-pr-check-lint-away.sh	8
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	117

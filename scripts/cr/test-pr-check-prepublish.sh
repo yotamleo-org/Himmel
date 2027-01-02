@@ -21,7 +21,17 @@ cat > "$t/himmel/scripts/cr/pinned-shellcheck.sh" <<'FAKE'
 if [ "${PWD##*/}" = alonebad ]; then echo 'no pip here' >&2; exit 1; fi
 mkdir -p "$PWD.pinned" && echo "$PWD.pinned"
 FAKE
-for f in "$root"/scripts/cr/*; do case "${f##*/}" in pr-check-offbox.sh | shellcheck-away.sh | pinned-shellcheck.sh) ;; *) ln -s "$f" "$t/himmel/scripts/cr/" ;; esac; done
+for f in "$root"/scripts/cr/*; do case "${f##*/}" in pr-check-offbox.sh | pr-check-lint-away.sh | shellcheck-away.sh | pinned-shellcheck.sh) ;; *) ln -s "$f" "$t/himmel/scripts/cr/" ;; esac; done
+cat > "$t/himmel/scripts/cr/pr-check-lint-away.sh" <<'FAKE'
+#!/usr/bin/env bash
+git rev-parse HEAD^2 > "$t/$CASE.sent" && echo "$1" >> "$t/$CASE.sent"
+case "$CASE" in
+    farclean) echo 'PASS one' ;;
+    farred) printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:9: a far finding\n'; exit 1 ;;
+    fargone) echo 'mymac gives no answer for the lints: timed out' >&2; exit 75 ;;
+    *) exit 3 ;;
+esac
+FAKE
 cat > "$t/himmel/scripts/cr/shellcheck-away.sh" <<'FAKE'
 #!/usr/bin/env bash
 echo "$1" >> "$t/$CASE.away"
@@ -144,7 +154,7 @@ make private "cat /home/$(printf 'somebody')/notes.md"
 make lint 'cd nowhere'
 make lintlate
 make lintkilled
-for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered; do make "$w"; done
+for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone; do make "$w"; done
 git clone -q "$t/origin.git" "$t/notests" && cd "$t/notests" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
 make red
 make hang
@@ -170,7 +180,7 @@ mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -200,6 +210,10 @@ ended alone 0 && told alone 'PASS lint' && grep -q '^0:shell-lint:.*/alone\.pinn
 ended alonered 1 && told alonered 'foo.sh:3: a shell finding' && [ ! -e "$t/alonered.asked" ]; say $? "a finding of it stops the check before a machine is rented" alonered
 ended alonebad 1 && told alonebad 'the upload waits for it' && told alonebad 'no pip here'; say $? "and without that version there is no upload" alonebad
 ended alonebroke 1 && told alonebroke 'ShellCheck broke off (here)' && told alonebroke 'cut off'; say $? "a ShellCheck that breaks off is no pass" alonebroke
+ended farclean 0 && told farclean 'PASS lint' && ! grep -q :all "$t/farclean.lints" && grep -q '^0:shell-lint' "$t/farclean.lints" && [ "$(cat "$t/farclean.sent")" = "$(git -C "$t/farclean" rev-parse HEAD; echo "$t/origin.git")" ]; say $? "light lints that are clean on the own machine do not run here again" farclean
+ended farred 1 && told farred 'foo.sh:9: a far finding' && ! told farred 'PASS one' && [ ! -e "$t/farred.lints" ] && [ ! -e "$t/farred.away" ]; say $? "a finding there is refused and shown like one from here" farred
+ended fargone 0 && told fargone 'NOTE lint: mymac gives no answer for the lints: timed out; they run here' && grep -q '^1:all' "$t/fargone.lints"; say $? "without an answer from there the lints run here, and the check says so" fargone
+! told clean 'they run here'; say $? "without an own machine the check says nothing about one" clean
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash
 ended notests 0 && told notests 'none for a rented machine' && told notests 'PASS lint' && told notests GREEN && [ ! -e "$t/notests.asked" ]; say $? "a change without tests is linted too, and rents no machine" notests
 [ "$(cat "$t/clean.main")" = "$newer" ] && [ "$(paste -sd ' ' "$t/clean.joined")" = "$newer $(git -C "$t/clean" rev-parse HEAD)" ]; say $? "the lint gets the newest main, also when the branch is older, here and on the rented machine"

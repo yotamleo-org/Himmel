@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--at-github <file, lines: a suite that GitHub runs instead>] [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Usage: pr-check-offbox.sh enabled | place | left-out | lint-at | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--at-github <file, lines: a suite that GitHub runs instead>] [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
 # Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -26,6 +26,11 @@ place() {
 }
 left_out() {
     [ "$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LEFT_OUT)" != boat ] || [ "$(account_setting PREPUBLISH_LEFT_OUT)" != boat ] || echo boat
+}
+lint_at() {
+    local value
+    value=$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LINT_AT)
+    [[ ! "$value" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || [ "$(account_setting PREPUBLISH_LINT_AT)" != "$value" ] || printf '%s\n' "$value"
 }
 policy_tests_here() {
     local at said value
@@ -54,6 +59,7 @@ tests_here() {
 case "$*" in
     place) place; exit 0 ;;
     left-out) left_out; exit 0 ;;
+    lint-at) lint_at; exit 0 ;;
     tests-here | "run --mode all "* | "judge "*) ;;
     *) enabled || exit 3 ;;
 esac
