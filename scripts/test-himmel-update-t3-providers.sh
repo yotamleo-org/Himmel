@@ -252,6 +252,18 @@ check_has "a config that cannot be read is named, not taken for no list" "config
 check_eq  "a config that cannot be read: no id is offered" 0 "$(grep -c 'add these ids' <<< "$OUT")"
 rm -f "$HOME/.himmel/config.json"
 
+echo "--only agy_profiles: flag off renews a home that exists and is out of date"
+agy_skills="$(ls "$AGY_ROOT"/*/config/skills.json)"
+printf '{"entries":[]}\n' > "$agy_skills"
+run --only agy_profiles
+check_eq  "exit 0" 0 "$RC"
+check_has "status row reads updated" "agy_profiles *updated" "$OUT"
+RC=0
+(cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
+check_eq  "the renewed home passes --check" 0 "$RC"
+run --only agy_profiles
+check_has "a current home is left alone" "agy_profiles *skipped" "$OUT"
+
 echo "--only agy_profiles: a bad flag value is a failed row, not a silent off"
 RC=0
 OUT="$(cd "$CLONE" && HIMMEL_FLAG_AGY_DESIGN_PROFILE=maybe bash scripts/himmel-update.sh --only agy_profiles 2>&1)" || RC=$?

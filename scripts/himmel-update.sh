@@ -1417,6 +1417,7 @@ run_env_migration() {
 
 sync_agy_profiles() {
     local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p narrow="" missing=""
+    local -a stale=()
     if [ ! -f "$script" ]; then
         echo "==> Antigravity profiles: skipped (scripts/t3/antigravity-profiles.sh is not in this checkout)"
         STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="script missing"
@@ -1426,8 +1427,25 @@ sync_agy_profiles() {
     case "$rc" in
         0) ;;
         1)
-            echo "==> Antigravity profiles: skipped (flag agy_design_profile is off)"
-            STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="flag agy_design_profile is off"
+            for p in $(bash "$script" --list 2>/dev/null); do
+                out=$(bash "$script" --check --profile "$p" 2>/dev/null) && continue
+                case "$out" in *"; home missing"*) ;; "NOT OK "*) stale+=(--profile "$p") ;; esac
+            done
+            if [ "${#stale[@]}" -eq 0 ]; then
+                echo "==> Antigravity profiles: skipped (flag agy_design_profile is off)"
+                STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="flag agy_design_profile is off"
+                return 0
+            fi
+            rc=0
+            echo ""
+            echo "==> Antigravity profiles: renewing $((${#stale[@]} / 2)) home(s) set up earlier (flag agy_design_profile is off, so no new one is made)"
+            out=$(bash "$script" --apply "${stale[@]}" 2>&1) || rc=$?
+            printf '%s\n' "$out" | sed 's/^/    /'
+            if [ "$rc" -ne 0 ]; then
+                STATUS_agy_profiles="failed"; DETAIL_agy_profiles="a home set up earlier was not renewed; see the report above"
+                return 1
+            fi
+            STATUS_agy_profiles="updated"; DETAIL_agy_profiles="homes set up earlier renewed"
             return 0 ;;
         *)
             echo "==> Antigravity profiles: failed (flag agy_design_profile has a bad value or its reader cannot load; want 1, 0, on or off)"

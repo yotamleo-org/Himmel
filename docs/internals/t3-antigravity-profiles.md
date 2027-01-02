@@ -420,7 +420,8 @@ before `t3_providers`) sits behind the feature flag `agy_design_profile` (`scrip
 off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn it on with
 `HIMMEL_FLAG_AGY_DESIGN_PROFILE=1` in `~/.himmel/himmel.conf.local`.
 
-- Off: one line, `Antigravity profiles: skipped (flag agy_design_profile is off)`; nothing is written.
+- Off: no new home is made. A home that is already there and out of date is renewed with `--apply --profile <p>`;
+  if there is none, one line, `Antigravity profiles: skipped (flag agy_design_profile is off)`.
   A bad flag value is a `failed` row, not a silent off.
 - On: `antigravity-profiles.sh --apply` for every registry profile (so each home passes `--check` before
   `t3_providers` adds its instance), then, only if `~/.himmel/config.json` has a
@@ -433,8 +434,8 @@ off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn 
   update runs every plugin-changing step (`sync_marketplaces`, `install_missing_himmel_plugins`,
   `update_installed_plugins`, `refresh_drifted_plugin_caches`, `reconcile_plugins`) before this step, so
   the home is current again when it ends (row U2 of `scripts/test-himmel-update-t3-providers.sh` pins the
-  order). A `claude plugin update`, an `--only` plugin step, or a run with the flag off re-applies
-  nothing; the doctor row below reports the stale home.
+  order). A `claude plugin update` or an `--only` plugin step re-applies nothing; the doctor row below
+  reports the stale home.
 
 After `t3_providers`, the `harness_links` step (`bash scripts/himmel-update.sh --only harness_links`) runs
 `scripts/t3/harness-links.sh --apply` over `scripts/t3/harness-homes.json`. Set-up detection lives in one
