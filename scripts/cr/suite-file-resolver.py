@@ -215,7 +215,7 @@ def resolve(contents, closure_walkers=CLOSURE_WALKERS):
                         if candidate is None:
                             continue
                         if any(char in candidate for char in '*?['):
-                            prefix = re.split(r'[*?\[]', candidate, 1)[0]
+                            prefix = re.split(r'[*?\[]', candidate, maxsplit=1)[0]
                             directory = posixpath.dirname(prefix) or '.'
                             pattern = candidate[len(directory) + 1:] if directory != '.' else candidate
                             scans.add((directory, (pattern,), True, f'{path}:{number} pathspec={spec}'))
@@ -236,7 +236,7 @@ def resolve(contents, closure_walkers=CLOSURE_WALKERS):
                         candidate = normalize(token)
                         if candidate is None or not any(char in candidate for char in '*?['):
                             continue
-                        prefix = re.split(r'[*?\[]', candidate, 1)[0]
+                        prefix = re.split(r'[*?\[]', candidate, maxsplit=1)[0]
                         directory = posixpath.dirname(prefix) or '.'
                         pattern = candidate[len(directory) + 1:] if directory != '.' else candidate
                         scans.add((directory, (pattern,), '**' in candidate, f'{path}:{number} glob={token}'))
@@ -369,7 +369,7 @@ def resolve(contents, closure_walkers=CLOSURE_WALKERS):
                 continue
             visited.add(path)
             exact, calls, scans, unresolved = edges(path)
-            def permitted(target):
+            def permitted(target, path=path, not_run=not_run, dist_primary=dist_primary):
                 return f'{path} -> {target}' not in not_run and not (path in dist_primary and target.startswith('scripts/jira/dist/'))
             dependencies.update(target for target in exact if permitted(target))
             queue.extend(target for target in calls - visited if permitted(target))
