@@ -46,13 +46,13 @@ if [ ! -f "$spec" ] || { [ "$spec_only" -eq 0 ] && [ ! -f "$plan" ]; }; then
 fi
 root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
-spec_dir="$(cd -- "$(dirname -- "$spec")" >/dev/null && pwd -P)" || exit 2
+spec_dir="$(CDPATH='' cd -- "$(dirname -- "$spec")" >/dev/null && pwd -P)" || exit 2
 own="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$spec_dir" rev-parse --show-toplevel 2>/dev/null || true)"
 bucket=""
 case "$spec_dir/" in */specs/*) bucket="$spec_dir/"; bucket="${bucket%/specs/*}";; esac
 where="$root"
-for r in "$own" "$bucket" "$alt"; do
-  [ -z "$r" ] || where="$where or $r"
+for r in ${own:+"$own"} ${bucket:+"$bucket"} ${alt:+"$alt"}; do
+  case " or $where or " in *" or $r or "*) ;; *) where="$where or $r";; esac
 done
 
 cited(){

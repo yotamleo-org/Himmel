@@ -166,7 +166,13 @@ for cite in chains.json handovers/u/r/chains.json no-such-chains.json; do
     [ "$rc" -eq "$want" ] && ok "$label: exit $want" || bad "$label: expected exit $want, got $rc: $out"
   done
 done
+out="$(bash "$lint" "$bucket/specs/designs/spec.md" "$td/plan.md" "$state" 2>&1)"
+case "$out" in *"$state or "*"$state"[!/]*) bad "the refusal names a folder twice: $out";; *) ok "the refusal names each folder once";; esac
 case "$out" in *"$state or $bucket"*) ok "the refusal names every folder it looked in";; *) bad "the refusal lacks [$state or $bucket]: $out";; esac
+
+mkdir -p "$td/other/specs/designs"; : > "$td/other/no-such-chains.json"
+( cd "$bucket" && CDPATH="$td/other" bash "$lint" specs/designs/spec.md "$td/plan.md" ) >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && ok "a folder from CDPATH is not taken for the spec's" || bad "a folder from CDPATH is taken for the spec's: exit $rc"
 
 bash "$lint" "$td/absent.md" "$td/plan.md" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "missing spec: exit 2" || bad "missing spec: expected exit 2, got $rc"
