@@ -1104,11 +1104,12 @@ test("the look at new programs counts each once, by who owns it and what started
   newest(100);
   const steps = [
     () => { born(101, agent(W), 50); born(102, `${agent(W)}/stop all agents.scope`, 50); newest(103); },
+    () => { f.files.delete("/proc/loadavg"); },
     () => { born(104, agent(C), 51); born(105, agent(W), 51); newest(105); },
     () => { born(106, `${user}/app.slice/${C}`, 51); born(107, `${user}/app.slice/call the chief.service`, 51); born(108, `${user}/app.slice/himmel-pulse.service`, 51); newest(108); },
     () => {},
   ];
-  const seen = await watchStarts(probes(f, () => now), 4, async () => { steps[now++](); });
+  const seen = await watchStarts(probes(f, () => now), 5, async () => { steps[now++](); });
   expect(seen).toEqual([
     { unit: W, name: "check-many.sh", share: 3 / 7 },
     { unit: "another program", name: "stop", share: 2 / 7 },

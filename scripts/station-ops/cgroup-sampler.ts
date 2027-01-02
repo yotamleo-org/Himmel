@@ -166,7 +166,8 @@ export async function watchStarts(p: Probes, ms: number, rest: () => Promise<voi
   let at = newest();
   for (const end = p.now() + ms; p.now() < end; await rest()) {
     const to = newest();
-    for (let pid = Math.min(at, to) + 1; pid <= to; pid++) {
+    if (!to) continue;
+    for (let pid = Math.min(at || to, to) + 1; pid <= to; pid++) {
       const stat = p.readText(`/proc/${pid}/stat`);
       const cgroupText = p.readText(`/proc/${pid}/cgroup`);
       if (!stat || !cgroupText) continue;
