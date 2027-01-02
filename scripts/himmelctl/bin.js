@@ -3221,10 +3221,12 @@ function vaultPreview({ plan: p, search }) {
   return `notes vault: ${lines.join(' ')}`;
 }
 
-function connectOwnVault({ plan, source, name, search }, project) {
+function connectOwnVault(choice, project) {
+  const { plan, source, name, search } = choice;
   const r = vaultsLib.connect(project, plan);
   if (r.error) {
     console.error(`himmelctl: ${r.error}.`);
+    choice.error = r.error;
     return 1;
   }
   console.log(`himmelctl: connected ${r.folder}. To undo it, in this project: himmelctl vault disconnect`);
@@ -4305,7 +4307,7 @@ function cmdVault(args) {
   }
   const connected = vaultsLib.connection(project);
   if (rc === 0) return tell(0, { connected });
-  return tell(rc, { connected, error: connected ? 'the vault is connected, but the search does not hold the notes yet' : 'the vault could not be connected' });
+  return tell(rc, { connected, error: connected ? 'the vault is connected, but the search does not hold the notes yet' : choice.error });
 }
 
 function cmdUi(args) {

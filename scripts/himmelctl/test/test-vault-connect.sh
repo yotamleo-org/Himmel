@@ -229,6 +229,15 @@ mkdir -p "$work/evil"
 hint "$p4" l
 said "- Notes of the user: $team/Diary" "l: a setting in the team's file took the place of the user's own"
 grep -qF "$work/evil" "$work/out" && fail "l: a setting in the team's file was followed"
+record=$(grep -lF "$team/Himmel/projects/p4" "$HOME"/Notes/Himmel/projects/*/.himmel) && mv "$record" "$work/record" || fail "l: the user's own record is not in the user's notes"
+hint "$p4" l
+[ ! -s "$work/out" ] || fail "l: without the user's own record the team's file was followed: $(cat "$work/out")"
+mv "$work/record" "$record"
+printf 'not yours to read\n' > "$work/evil/secret"
+mv "$team/Himmel/projects/p4/About.md" "$work/about" && ln -s "$work/evil/secret" "$team/Himmel/projects/p4/About.md" || fail "l: cannot link the page"
+hint "$p4" l
+grep -qF "not yours to read" "$work/out" && fail "l: a link in the team's notes was followed out of the vault"
+mv "$work/about" "$team/Himmel/projects/p4/About.md"
 in_project "$p4" vault connect "$team/Diary" --pull && fail "l: a repository was taken for a pull although the vault is only a part of it"
 in_project "$p1" vault connect "$vault" --team && fail "l: --team was taken for a folder that nobody shares"
 ok "l: sessions go to the team only when that is chosen, without a path of this computer"
@@ -255,6 +264,10 @@ told '. == {changes: [{id: "sessions", from: true, to: false}], adds: [], shared
 in_project "$p5" vault connect "$vault5/nothing" --json && fail "n: a folder that is not there was connected"
 told '.error | test("there is no folder")' "n: the refusal is not told"
 in_project "$p5" vault disconnect --json || fail "n: disconnect failed"
+in_project "$p5" vault connect "$work/remote/nothing.git" --json && fail "n: a repository that is not there was connected"
+in_project "$p5" vault connect git.example.invalid/our-game/nothing --json && fail "n: a repository that git cannot get was connected"
+told '.error | test("^git could not get https://git.example.invalid/our-game/nothing")' "n: the page is not told why"
+in_project "$p5" vault disconnect --json || fail "n: a second disconnect failed"
 told '.connected == null' "n: the answer still names a connection"
 ok "n: the page gets what would change, what is connected and why something was refused"
 

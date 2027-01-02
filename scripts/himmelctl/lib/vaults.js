@@ -328,20 +328,25 @@ function searchName(vault) {
 
 const searched = (settings) => git('config', '--file', settings, '--get-all', 'from.search').stdout.split('\n').filter(Boolean);
 
+function searchFolders(settings, { folder, vault, also, read }) {
+  return [path.join(folder, 'sessions'), ...also.map((a) => path.join(path.dirname(path.dirname(settings)), a)), ...read.map((f) => path.join(vault, f))];
+}
+
 function addToSearch(plan, r) {
-  const sessions = path.join(r.folder, 'sessions');
-  if (plan.sessions) fs.mkdirSync(sessions, { recursive: true });
-  const others = plan.also.map((a) => path.join(path.dirname(path.dirname(r.settings)), a));
-  const folders = [...(plan.sessions ? [sessions] : []), ...others, ...plan.read.map((f) => path.join(plan.vault, f))];
+  const all = searchFolders(r.settings, { ...plan, folder: r.folder });
+  if (plan.sessions) fs.mkdirSync(all[0], { recursive: true });
+  const folders = plan.sessions ? all : all.slice(1);
   return folders.length > 0 && folders.every((f) => script('notes-search.sh', ['add', r.settings, searchName(f), f])) && script('notes-search.sh', ['refresh', r.settings]);
 }
 
 function dropFromSearch(settings) {
-  const mine = searched(settings);
+  const all = (key) => git('config', '--file', settings, '--get-all', key).stdout.split('\n').filter(Boolean);
+  const own = searchFolders(settings, { folder: setting(settings, 'from.folder'), vault: setting(settings, 'from.vault'), also: all('from.also'), read: all('from.read') }).map(searchName);
+  const mine = searched(settings).filter((n) => own.includes(n));
   git('config', '--file', settings, '--remove-section', 'from');
   const projects = path.dirname(path.dirname(settings));
   const others = new Set(fs.readdirSync(projects).flatMap((d) => searched(path.join(projects, d, MARKER))));
-  return mine.filter((n) => /-[0-9a-f]{6}$/.test(n) && !others.has(n)).every((n) => script('notes-search.sh', ['drop', settings, n]));
+  return mine.filter((n) => !others.has(n)).every((n) => script('notes-search.sh', ['drop', settings, n]));
 }
 
 function settingsOf(folder) {
@@ -350,7 +355,7 @@ function settingsOf(folder) {
   const homes = [path.join(notes, '10-Projects'), ...layers.map((d) => path.join(notes, d, 'projects'))].filter(isDir);
   const mine = homes.flatMap((h) => fs.readdirSync(h).map((d) => path.join(h, d, MARKER))).find((f) => fs.existsSync(f) && setting(f, 'from.folder') === folder);
   const marker = path.join(folder, MARKER);
-  return mine || (setting(marker, 'from.home') ? marker : null);
+  return mine || (setting(marker, 'from.home') && setting(marker, 'from.folder') === folder ? marker : null);
 }
 
 module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, survey, preview, searchName, addToSearch };
