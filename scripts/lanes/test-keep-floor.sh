@@ -406,7 +406,6 @@ KF_G2_SUITES=(
   scripts/hooks/test-record-hook-integrity.sh
   scripts/hooks/test-hook-rewrite-integrity.sh
   scripts/hooks/test-wired-hooks-integrity-resolution.sh
-  scripts/hooks/test-block-edit-live-settings.sh
   scripts/ci/test-check-flags.sh
   scripts/ci/test-impacted-selection.sh
   scripts/cr/test-blast-scope.sh

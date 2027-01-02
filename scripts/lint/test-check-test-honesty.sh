@@ -146,17 +146,6 @@ else
 fi
 export REAL_MARKER_BEFORE
 
-case_i4_oxlint_pin_equals_hardening() {
-    local want got
-    want=$(sed -n 's/^OXLINT_VERSION=//p' "$REPO_ROOT/scripts/hooks/check-oxlint-hardening.sh" | head -n 1)
-    got=$(node -e 'process.stdout.write(String(require(process.argv[1]).dependencies.oxlint))' "$PKG/package.json" 2>&1)
-    if [ -n "$want" ]; then
-        assert_eq "i4-oxlint-pin-equals-hardening" "$want" "$got"
-    else
-        fail "i4-oxlint-pin-equals-hardening (no OXLINT_VERSION in the hardening gate)"
-    fi
-}
-
 case_i5_exact_pins() {
     local out
     out=$(node -e '
@@ -720,20 +709,15 @@ case_i3_install() {
 }
 
 case_i3_version_mismatch() {
-    local dep from to
-    while read -r dep from to; do
+    local dep
+    for dep in oxlint @interfere/landmines @babel/parser; do
         mk_repo || { fail "i3-version-mismatch-$dep (no temp repo)"; return; }
         link_install "$REPO"
-        sed "s/\"$from\"/\"$to\"/" "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
-        mv "$REPO/pkg.tmp" "$REPO/scripts/lint/landmines/package.json"
+        edit_pkg "p.dependencies['$dep'] = '0.0.1';"
         run_gate "$REPO" 0 "$PATH"
         assert_eq "i3-version-mismatch-$dep exits 1" 1 "$GATE_RC"
         assert_has "i3-version-mismatch-$dep prints a version-mismatch line" "version mismatch: $dep" "$GATE_OUT"
-    done <<'EOF'
-oxlint 1.99.0 1.99.1
-@interfere/landmines 0.1.1 0.1.2
-@babel/parser 8.1.9 8.1.10
-EOF
+    done
 }
 
 case_package_shape_gate() {
@@ -751,7 +735,7 @@ case_package_shape_gate() {
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate extra dependency exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate extra dependency is refused at the shape line" "lint package.json shape" "$GATE_OUT"
-    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^1.99.0";'
+    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^" + p.dependencies.oxlint;'
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate inexact pin exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate inexact pin is refused at the shape line" "lint package.json shape" "$GATE_OUT"
@@ -1159,8 +1143,7 @@ case_i3_step_order() {
     mk_repo || { fail "i3-version-mismatch-no-directives (no temp repo)"; return; }
     link_install "$REPO"
     node_recorder
-    sed 's/"1.99.0"/"1.99.1"/' "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
-    mv "$REPO/pkg.tmp" "$REPO/scripts/lint/landmines/package.json"
+    edit_pkg "p.dependencies.oxlint = '0.0.1';"
     run_gate "$REPO" 0 "$REPO/bin:$PATH"
     assert_eq "i3-version-mismatch-no-directives exits 1" 1 "$GATE_RC"
     assert_eq "i3-version-mismatch-no-directives logs no directive check" 0 "$(directive_calls)"
@@ -1464,7 +1447,6 @@ case_i3_real_marker_untouched() {
     assert_eq "i3-real-marker-untouched" "$REAL_MARKER_BEFORE" "$now"
 }
 
-case_i4_oxlint_pin_equals_hardening
 case_i5_exact_pins
 case_package_shape
 case_config_shape

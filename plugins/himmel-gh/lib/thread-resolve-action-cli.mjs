@@ -1,14 +1,12 @@
 #!/usr/bin/env node
-// thread-resolve-action-cli.mjs — forge-routed PR review-thread resolve (spec
-// §5.3), the one sanctioned resolve path for workers and the chief.
+// thread-resolve-action-cli.mjs — resolves a review thread of a pull request;
+// the one sanctioned resolve path for workers and the chief.
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { expandPrefix } from './thread-prefix.mjs';
-import { detectForge } from './forge/detect.mjs';
-import { replyThread, resolveThread } from './forge/bitbucket-threads.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPLY_QUERY_FILE = join(__dirname, '..', 'graphql', 'reply-thread.gql');
@@ -118,12 +116,6 @@ if (!body) {
   process.exit(2);
 }
 
-const forge = detectForge();
-if (threadIdArg && forge === 'bitbucket') {
-  process.stderr.write('refused: --thread-id is not checked against the PR on Bitbucket; use --prefix\n');
-  process.exit(2);
-}
-
 let threadId = threadIdArg;
 if (!threadId) {
   const expanded = expandPrefix({ owner, repo, number, prefix });
@@ -134,36 +126,22 @@ if (!threadId) {
   threadId = expanded.id;
 }
 
-if (forge === 'bitbucket') {
-  try {
-    const replied = await replyThread({ number: Number(number), id: threadId, body });
-    if (replied.trim()) process.stdout.write(`${replied.trim()}\n`);
-    const out = await resolveThread({ number: Number(number), id: threadId });
-    if (out.trim()) process.stdout.write(`${out.trim()}\n`);
-  } catch (e) {
-    process.stderr.write(`${e.message}\n`);
-    process.exit(1);
-  }
-} else {
-  await assertThreadOnPr(threadId);
-  await ghStep('reply', threadId, ['-f', `body=${body}`], REPLY_QUERY_FILE);
-  await ghStep('resolve', threadId, [], RESOLVE_QUERY_FILE);
-}
+await assertThreadOnPr(threadId);
+await ghStep('reply', threadId, ['-f', `body=${body}`], REPLY_QUERY_FILE);
+await ghStep('resolve', threadId, [], RESOLVE_QUERY_FILE);
 
 process.stdout.write('resolved: ok\n');
 
-if (forge !== 'bitbucket') {
-  try {
-    const lib = join(__dirname, '..', '..', '..', 'scripts', 'lib', 'cr-first-release.sh');
-    const head = await execGh(['pr', 'view', String(number), '--repo', `${owner}/${repo}`, '--json', 'headRefOid', '-q', '.headRefOid']);
-    const sha = head.stdout.trim();
-    if (head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) && existsSync(lib)) {
-      await new Promise((resolve) => {
-        const p = spawn('bash', [lib, '--pr', String(number), '--head', sha, '--repo', `${owner}/${repo}`], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 60000 });
-        p.on('error', resolve);
-        p.on('close', resolve);
-      });
-    }
-  } catch {
+try {
+  const lib = join(__dirname, '..', '..', '..', 'scripts', 'lib', 'cr-first-release.sh');
+  const head = await execGh(['pr', 'view', String(number), '--repo', `${owner}/${repo}`, '--json', 'headRefOid', '-q', '.headRefOid']);
+  const sha = head.stdout.trim();
+  if (head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) && existsSync(lib)) {
+    await new Promise((resolve) => {
+      const p = spawn('bash', [lib, '--pr', String(number), '--head', sha, '--repo', `${owner}/${repo}`], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 60000 });
+      p.on('error', resolve);
+      p.on('close', resolve);
+    });
   }
+} catch {
 }

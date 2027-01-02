@@ -33,11 +33,11 @@ scope() {
         scripts/*|marketplace/*) ;;
         *) return ;;
     esac
-    [ -f "$root/$rel" ] || return
+    [ -f "$root/$rel" ] || return 0
     case "${rel##*/}" in
         *.sh|*.bash|*.mjs|*.js|*.cjs|*.ts|*.tsx|*.mts|*.py) ;;
         *.*) return ;;
-        *) [ "$(head -c 2 -- "$root/$rel" 2>/dev/null | tr -d '\0')" = '#!' ] || [ ! -r "$root/$rel" ] || return ;;
+        *) [ ! -r "$root/$rel" ] || [ "$(head -c 2 -- "$root/$rel" | tr -d '\0')" = '#!' ] || return 0 ;;
     esac
     printf '%s\n' "$rel"
 }
@@ -57,6 +57,13 @@ list() {
     fi
 }
 
+search() {
+    local said
+    { said="$(cd "$root" && printf '%s\n' "$1" | tr '\n' '\0' |
+        xargs -0 sh -c "grep -lE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$NAME_RE" 2>&1 >&3)"; } 3>&1 && return 0
+    [ -n "$said" ] && ! grep -v ': No such file or directory$' <<<"$said" >&2
+}
+
 targets="$(list | sort -u)" || exit 2
 rc=0
 
@@ -66,14 +73,14 @@ if [ "$names" -eq 1 ]; then
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         case "$rel" in scripts/state/*|scripts/*/test-*|scripts/test-*|scripts/evidence/drivers/*) continue ;; esac
+        [ -e "$root/$rel" ] || continue
         [ -r "$root/$rel" ] || { unreadable="$rel"; break; }
         name_targets+=("$rel")
     done <<EOF
 $targets
 EOF
     if [ "${#name_targets[@]}" -gt 0 ]; then
-        (cd "$root" && printf '%s\0' "${name_targets[@]}" |
-            xargs -0 sh -c "grep -lE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$NAME_RE") ||
+        search "$(printf '%s\n' "${name_targets[@]}")" ||
             { echo "check-state-db-writes: cannot search the targets" >&2; exit 2; }
     fi
     [ -z "$unreadable" ] || { echo "check-state-db-writes: cannot read $unreadable" >&2; exit 2; }
@@ -157,14 +164,13 @@ PYTHON
 has_re() { grep -qE -- "$1" <<<"$text"; }
 
 while IFS= read -r rel; do
-    [ -z "$rel" ] || [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
+    [ -z "$rel" ] || [ ! -e "$root/$rel" ] || [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
 done <<EOF
 $targets
 EOF
 matching=""
 if [ -n "$targets" ]; then
-    matching="$(cd "$root" && printf '%s\n' "$targets" | tr '\n' '\0' |
-        xargs -0 sh -c "grep -lE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$NAME_RE")" ||
+    matching="$(search "$targets")" ||
         { echo "check-state-db-writes: cannot search the targets" >&2; exit 2; }
 fi
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/go-deliver.sh - SOURCED, never run. The one owner of every fact a GO
 # delivery computes: the worker's token, the PR's worker, the worker's live session, the GO
-# message's wording, the bus send and when the token-bearing fallback line prints.
-# go.sh delivers its GO through it; go-batch.sh, auto-go.sh and relay-batch.sh call it too.
+# message's wording and the line the chief sends it with.
+# go.sh words its GO message through it; relay-batch.sh calls it too.
 #
 #   gd_token_usable <token>                       dash-joined parts, never NONCE-UNKNOWN
 #   gd_live_token <chief doc> <label>             the token of the one `## Live state` workers: span
@@ -19,16 +19,12 @@
 #                                                 bounded at 10 s
 #   gd_session <worker doc> <census rows>         sets GD_SESSION, GD_HITS, GD_CANDS (stem first)
 #   gd_message <pr> <sha> <go file|''> <anchor> <contract yes|no|-> <why|-> [<token>]
-#   gd_send <session> <message> <bus cli> <token> sets GD_REF (#<n>) or GD_ERR (token redacted);
-#                                                 rc 0 only when the record was sent, bounded at 15 s
-#   gd_fallback_due <class>                       true for bus-failed and no-session
 #   gd_sendmessage_line <target> <message>        SENDMESSAGE to=<target> :: <message on one line>
-#   gd_chief_doc <root> <scope>                   <root>/<scope>/$HIMMEL_BUS_NAME.md when readable
 #
-# The library reads no seam variable: each caller passes its own census script and bus CLI.
+# The library reads no seam variable: each caller passes its own census script.
 # Loading fails (rc 1) when close-facts.sh cannot be sourced.
 # Platform guard: bash 3.2+, jq.
-# shellcheck disable=SC2034  # GD_SESSION, GD_HITS, GD_CANDS, GD_REF and GD_ERR are read by the callers
+# shellcheck disable=SC2034  # GD_SESSION, GD_HITS and GD_CANDS are read by the callers
 
 _GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
 # shellcheck source=scripts/handover/chief-kit/close-facts.sh
@@ -56,7 +52,7 @@ _gd_block_token() {
 
 gd_live_token() {
     local t
-    t=$(_gd_block_token "$1" workers "$2") || t=""  # swallow-ok: no workers: span is rc 1 below
+    t=$(_gd_block_token "$1" workers "$2") || t=""
     [ -n "$t" ] || return 1
     printf '%s\n' "$t"
 }
@@ -79,15 +75,15 @@ gd_worker_token() {
         1|3) ;;
         *) return 2 ;;
     esac
-    t=$(gd_live_token "$1" "$2") || t=""  # swallow-ok: no live token falls to the brief's below
-    gd_token_usable "$t" || t=$(gd_brief_token "$3") || t=""  # swallow-ok: no brief token is rc 1 below
+    t=$(gd_live_token "$1" "$2") || t=""
+    gd_token_usable "$t" || t=$(gd_brief_token "$3") || t=""
     gd_token_usable "$t" || return 1
     printf '%s\n' "$t"
 }
 
 gd_worker_map() {
     local rows label wdoc lane wpr
-    rows=$(jq -r '(.workers // [])[]? | [.label, .doc, (.lane // "unknown")] | @tsv' "$1" 2>/dev/null) || return 1  # swallow-ok: an unreadable manifest is rc 1, which each caller reports
+    rows=$(jq -r '(.workers // [])[]? | [.label, .doc, (.lane // "unknown")] | @tsv' "$1" 2>/dev/null) || return 1
     while IFS=$'\t' read -r label wdoc lane; do
         [ -n "$label" ] && [ -f "$wdoc" ] && [ -r "$wdoc" ] || continue
         wpr=$(doc_pr "$wdoc"); [ -n "$wpr" ] || continue
@@ -113,7 +109,7 @@ gd_census() {
         # shellcheck disable=SC2016  # $1 is the child shell's argument
         out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 10} bash -c '. "$1" 2>/dev/null || exit 1; claude_sessions' _ "$_GD_CENSUS_LIB" 2>/dev/null) || out=""  # swallow-ok: as above
     fi
-    printf '%s\n' "$out" | grep -v '^#' || true  # swallow-ok: no rows is an empty census
+    printf '%s\n' "$out" | grep -v '^#' || true
 }
 
 gd_session() {
@@ -152,37 +148,4 @@ gd_message() {
     printf '%s\n' "$msg"
 }
 
-_gd_redact() {
-    local t="$1"
-    [ -z "${2:-}" ] || t="${t//"$2"/<token>}"
-    printf '%s' "${t:0:150}"
-}
-
-gd_send() {
-    local dir rc=0 out first
-    GD_REF=""; GD_ERR=""
-    dir=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/go-deliver.XXXXXX") || { GD_ERR="mktemp failed"; return 1; }  # prim-ok: holds one message file and is removed right after the send
-    if ! (umask 077 && printf '%s\n' "$2" > "$dir/msg"); then
-        rm -rf "$dir"; GD_ERR="cannot write the bus message file"; return 1
-    fi
-    out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 15} "$3" send "$1" "$dir/msg" 2>&1 < /dev/null) || rc=$?
-    rm -rf "$dir"
-    GD_REF=$(printf '%s\n' "$out" | sed -nE 's/^sent (#[0-9]+) to .*/\1/p' | head -n 1)
-    first=$(printf '%s\n' "$out" | awk 'NF { print; exit }')
-    first=$(_gd_redact "$first" "${4:-}")
-    if [ "$rc" -ne 0 ]; then GD_REF=""; GD_ERR="bus send exit $rc: $first"; return 1; fi
-    if [ -z "$GD_REF" ]; then GD_ERR="bus send printed no record number: $first"; return 1; fi
-    return 0
-}
-
-gd_fallback_due() { case "$1" in bus-failed|no-session) return 0 ;; esac; return 1; }
-
 gd_sendmessage_line() { printf 'SENDMESSAGE to=%s :: %s\n' "$1" "$(printf '%s' "$2" | tr '\n' ' ')"; }
-
-gd_chief_doc() {
-    local f
-    [ -n "${HIMMEL_BUS_NAME:-}" ] || return 1
-    f="$1/$2/$HIMMEL_BUS_NAME.md"
-    [ -f "$f" ] && [ -r "$f" ] || return 1
-    printf '%s\n' "$f"
-}

@@ -74,7 +74,7 @@ EOF
 }
 publish_state() {
     local v="$1" h rest t
-    if h="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then # swallow-ok: a failed evaluation carries the markers the state was found with
+    if h="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then
         v="$(stale_final "$v" "$h")"
         while IFS=' ' read -r sev id why; do
             case "$sev" in CRITICAL|WARN) echo "HEALTH $sev $id $why" ;; esac
@@ -135,8 +135,8 @@ cui_held() {
 cui_built() {
     local tree built
     [ ! -f "$CUI_PENDING" ] || return 1
-    tree="$(git -C "$PRIMARY" rev-parse -q --verify HEAD:scripts/config-ui 2>/dev/null)" || return 1 # swallow-ok: no tree reads as not built, so the restart stays due
-    built="$(cat "$HOME/.himmel/state/config-ui-built-tree" 2>/dev/null)" || return 1 # swallow-ok: no stamp reads as not built, so the restart stays due
+    tree="$(git -C "$PRIMARY" rev-parse -q --verify HEAD:scripts/config-ui 2>/dev/null)" || return 1
+    built="$(cat "$HOME/.himmel/state/config-ui-built-tree" 2>/dev/null)" || return 1
     [ "$built" = "$tree" ]
 }
 cui_files_commit() (
@@ -146,7 +146,7 @@ cui_check() {
     local line="$1" oid="$1" base="" ans
     case "$line" in
     files)
-        oid="$(cui_files_commit)" || oid="" # swallow-ok: keep the notification until GitHub answers
+        oid="$(cui_files_commit)" || oid=""
         case "$oid" in ''|*[!0-9a-f]*) oid="" ;; *) line="$oid" ;; esac ;;
     "pr "*)
         oid=""
@@ -298,7 +298,7 @@ SC="${SS_SYSTEMCTL:-systemctl}"
 bridge_diff() { git -C "$PRIMARY" diff --quiet "$1" "$2" -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; }
 bridge_upstream() {
     local om rc
-    om="$(git -C "$PRIMARY" rev-parse -q --verify 'origin/main^{commit}' 2>/dev/null)" || return 2 # swallow-ok: rc 2 is reported as git-unanswered and keeps the restart owed
+    om="$(git -C "$PRIMARY" rev-parse -q --verify 'origin/main^{commit}' 2>/dev/null)" || return 2
     git -C "$PRIMARY" merge-base --is-ancestor "$om" "$2" 2>/dev/null; rc=$?
     case "$rc" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
     bridge_diff "$1" "$om"; rc=$?
@@ -308,13 +308,13 @@ bridge_upstream() {
 bridge_here() { git -C "$PRIMARY" merge-base --is-ancestor "$1" "$head" 2>/dev/null; }
 bridge_owed=""
 if ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
-elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then # swallow-ok: no answer at all (no user bus) keeps an owed restart owed
+elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then
     echo "SKIP bridge_restart unit-not-enabled"
     [ -n "$enabled" ] || bridge_owed="$owed_before"
 else
     head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
     rec=""; mono=""; awaited=""; wait_head=""
-    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; IFS= read -r wait_head; } 2>/dev/null < "$BRIDGE_REC" # swallow-ok: no record reads as no remembered commit
+    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; IFS= read -r wait_head; } 2>/dev/null < "$BRIDGE_REC"
     case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
     [ -z "$rec" ] || git -C "$PRIMARY" cat-file -e "$rec^{commit}" 2>/dev/null || rec=""
     [ -n "$rec" ] || mono=""

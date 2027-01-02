@@ -185,6 +185,7 @@ describe('writer table', () => {
   it('finds a write by what it does: a renamed writer call, a held key, a flag', () => {
     expect(versionWriteSites("import { setFixVersion as stamp } from './versions.js';\nawait stamp(key, 'add', v);")).toEqual(["await stamp(key, 'add', v);"]);
     expect(versionWriteSites("const w = setFixVersion;\nawait w(key, 'add', v);")).toEqual(["await w(key, 'add', v);"]);
+    expect(versionWriteSites("const s = setFixVersion as unknown as W;\nawait W(key, 'add', v);")).toEqual(["await W(key, 'add', v);"]);
     expect(versionWriteSites("const F = 'fixVersions';\nawait put(k, { update: { [F]: [{ add: { name: v } }] } });")).toEqual(['await put(k, { update: { [F]: [{ add: { name: v } }] } });']);
     expect(versionWriteSites('node "$JIRA" edit "$k" --add-fix-version "$v"')).toHaveLength(1);
   });

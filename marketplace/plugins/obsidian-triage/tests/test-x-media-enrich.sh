@@ -604,9 +604,14 @@ type: tweet
 # graduated
 $VIDEO_MEDIA
 EOF
+sed 's/^type: tweet$/type: tweet\nx_media_pending: true\nmedia_enrichment_status: failed/; s/1004/1006/; s/graduated/waiting/' \
+    "$VD/Clippings/_done/2026-05/graduated.md" > "$VD/Clippings/_done/2026-05/waiting.md"
+echo "no header" > "$VD/Clippings/_done/2026-05/plain.md"
 run_tool "$VD" --dry-run >"$tmp/done-def.out" 2>"$tmp/done-def.err"
 grep -q 'graduated.md' "$tmp/done-def.out" && a=present || a=absent
 assert "default run does NOT plan _done/ clip" absent "$a"
+grep -q 'waiting.md' "$tmp/done-def.out" && a=ok || a=no
+assert "default run PLANS a _done/ clip that still waits for its media" ok "$a"
 run_tool "$VD" --include-done --dry-run >"$tmp/done-inc.out" 2>"$tmp/done-inc.err"
 grep -q 'graduated.md' "$tmp/done-inc.out" && a=ok || a=no
 assert "--include-done PLANS the _done/ clip" ok "$a"
@@ -1167,7 +1172,7 @@ run_tool "$VOL" --dry-run --limit 1 >"$tmp/oldest1.out" 2>"$tmp/oldest1.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest1.out" | tr '\n' ' ')"
 assert "a 1-clip run keeps the queue head, so one stuck old clip cannot hold every run" "e-newest " "$plans"
 
-cp -r "$TOOLS_DIR" "$tmp/zero-share"
+cp -R "$TOOLS_DIR" "$tmp/zero-share"
 sed 's/^OLDEST_SHARE = 0.5$/OLDEST_SHARE = 0/' "$TOOL" > "$tmp/zero-share/x-media-fetch.py"
 PYTHONUTF8=1 uv run --python 3.12 python "$tmp/zero-share/x-media-fetch.py" "$VOL" --dry-run --limit 2 >"$tmp/zero.out" 2>"$tmp/zero.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/zero.out" | tr '\n' ' ')"

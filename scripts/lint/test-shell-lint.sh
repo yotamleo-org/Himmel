@@ -78,95 +78,6 @@ if [ "$HAVE_SHELLCHECK" -eq 0 ]; then
     PATH="$STUB_SC_BIN:$PATH"
 fi
 
-_test_prim_probes() {
-    local fixture="$TMP_ROOT/probe-filter.sh" out line
-    cat > "$fixture" <<'PRIMEOF'
-#!/usr/bin/env bash
-set -uo pipefail
-command -v flock >/dev/null 2>&1 || exit 1
-command -v flock >/dev/null 2>&1 && flock -x 9
-if command -v realpath >/dev/null 2>&1; then p=$(realpath "$1"); fi
-command -v flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (install util-linux)" >&2; exit 1; }
-command -v flock >/dev/null 2>&1 || { echo 'ERR vault-stall: flock not on PATH' >&2; exit 1; }
-command -v realpath >/dev/null 2>&1 || printf '%s\n' 'ERR: realpath not on PATH' >&2
-command -v flock && flock -x 9 # prim-ok
-# prim-ok:
-flock -x 9
-# prim-ok:
-flock -x 9
-printf '%s\n' prim-ok; flock -x 9
-flock -x 9 # prim-ok: descriptor intentionally owned here
-# prim-ok: descriptor intentionally owned here
-flock -x 9
-command -v flock || { echo "ERR: flock not on PATH"; flock -x 9; }
-command -v realpath || echo "$(realpath "$1")"
-type flock >/dev/null 2>&1
-which realpath >/dev/null 2>&1
-command -v realpath && p=$(realpath "$1") # prim-ok:
-type flock;which realpath
-command -v flock;type flock;which realpath
-type flock;which realpath;flock -x 9
-command -v flock || echo -e "flock unavailable"
-command -v realpath || printf -- '%s\n' 'realpath unavailable'
-command -v flock || printf -v message '%s\n' 'flock unavailable'
-command -v realpath || echo -n "$(realpath "$1")"
-command -v flock || { echo -en "flock unavailable"; flock -x 9; }
-echo "ERR: \"quoted\" flock not on PATH"
-printf '%s\n' "ERR: \"quoted\" flock unavailable"
-echo "ERR: \\"; flock -x 9
-echo flock unavailable
-echo "$(date)" "flock unavailable"
-printf '# prim-ok: example'; flock -x 9
-printf '# prim-ok: example'
-flock -x 9
-printf "# prim-ok: \"example\""; flock -x 9
-echo "$(realpath "$1")" "flock unavailable"
-flock -x 9 # swallow-ok: advisory # prim-ok: descriptor owned here
-python3 -c '
-x = 1
-' "$1" && mv -f "$tmpfile" "$dest" # prim-ok: atomic rename after python block
-case "$x" in a) echo "flock unavailable" ;; esac
-if echo "flock unavailable"; then :; fi
-while printf '%s\n' "flock unavailable"; do break; done
-until echo "flock unavailable"; do break; done
-msg="$(echo "flock unavailable")"
-echo $'couldn\'t open lock'; flock -x 9
-echo "$(case "$mode" in shared) flock -s 9 ;; esac)"
-echo "$(printf '%s' "text # prim-ok: example")"; flock -x 9
-echo ${prefix} 'realpath unavailable'
-echo ${x:-$(realpath "$1")}
-echo ${json#{}; realpath "$file"
-result=`printf '%s %s' \`realpath "$1"\` "$2"`
-echo '\''held'\''; flock -x 9
-echo foo"; flock -x 9
-python3 -c '
-x = 1
-' "$1" && mv -f "$tmpfile" "$dest"
-python3 -c '
-x = 1
-' "$1" && mv -f "$tmpfile" "$dest" # prim-ok: it's atomic
-true
->&2 echo "flock unavailable"
-PRIMEOF
-    out="$(bash "$LINT" "$fixture" 2>&1)"
-    for line in 4 9 11 13 14 18 25 30 33 36 38 39 50 51 52 57 58; do
-        assert_contains "probe filter keeps raw flock on line $line" "[prim-lock] line $line:" "$out"
-    done
-    for line in 5 19 22 29 40 54 55 56; do
-        assert_contains "probe filter keeps realpath on line $line" "[prim-canon] line $line:" "$out"
-    done
-    assert_contains "probe filter keeps unexempted mv on closing line of quoted block" "[prim-atomic] line 61:" "$out"
-    for line in 3 6 7 15 17 20 23 24 26 28 31 32 34 35 40 41 45 46 47 48 49 66; do
-        assert_not_contains "probe filter ignores probes, messages and reasoned exemptions on line $line" "[prim-lock] line $line:" "$out"
-    done
-    for line in 44 64; do
-        assert_not_contains "probe filter honors prim-ok on closing line of quoted block on line $line" "[prim-atomic] line $line:" "$out"
-    done
-    for line in 8 21 23 24 25 27 53; do
-        assert_not_contains "probe filter ignores realpath probes and messages on line $line" "[prim-canon] line $line:" "$out"
-    done
-}
-
 _test_kill_after() {
     local bad="$TMP_ROOT/ka_bad.sh" good="$TMP_ROOT/ka_good.sh" ok="$TMP_ROOT/ka_ok.sh" one="$TMP_ROOT/ka_one.sh" out ec
     printf '\nCase 23: kill-after detection\n'
@@ -240,11 +151,6 @@ EOF
     assert_contains "23e --help documents [kill-after]" "[kill-after]" "$out"
 }
 
-if [ "${1:-}" = --prim-probes ]; then
-    _test_prim_probes
-    printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
-    [ "$FAIL" -eq 0 ]; exit "$?"
-fi
 if [ "${1:-}" = --kill-after ]; then
     _test_kill_after
     printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
@@ -937,92 +843,133 @@ for gf_doc in "touch -d" "seq -s" "realpath -m" "/proc/" "/usr/bin/bash"; do
     assert_contains "15b --help documents $gf_doc" "$gf_doc" "$HELP"
 done
 
-# are flagged, the scripts/lib/prim.sh calls are not, `# prim-ok:` exempts, and
-printf '\nCase 15p: prim-* detection, lib calls clean, prim-ok exemption, baseline\n'
+printf '\nCase 15p: prim-* reports what breaks on one system or can be caught halfway, and no comment quiets it\n'
 PRIM_BAD="$TMP_ROOT/prim_bad.sh"
 cat > "$PRIM_BAD" <<'PRIMEOF'
 #!/usr/bin/env bash
 set -uo pipefail
-t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")
+t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")
 mkdir "$LOCKDIR" || exit 1
 flock -x 9
+tmpfile=$(mktemp) || exit 1
 mv -f "$tmpfile" "$dest"
-sed -i 's/a/b/' "$dest"
+sed -i'' 's/a/b/' "$dest"
 here=$(readlink -f "$0")
 there=$(realpath "$1")
 PRIMEOF
 OUT15P="$(bash "$LINT" "$PRIM_BAD" 2>&1)"
-for _tl in prim-tmpdir:3 prim-lock:4 prim-lock:5 prim-atomic:6 prim-atomic:7 prim-canon:8 prim-canon:9; do
+for _tl in prim-tmpdir:3 mkdir-claim:4 prim-lock:5 prim-atomic:7 prim-atomic:8 prim-canon:9 prim-canon:10; do
     _t="${_tl%%:*}"; _l="${_tl##*:}"
-    if grepq "$OUT15P" -F "[$_t] line $_l:"; then pass "15p $_t flags the ad-hoc form on line $_l"; else fail "15p $_t should flag the ad-hoc form on line $_l" "$OUT15P"; fi
+    if grepq "$OUT15P" -F "[$_t] line $_l:"; then pass "15p $_t flags line $_l"; else fail "15p $_t should flag line $_l" "$OUT15P"; fi
 done
-PRIM_OK="$TMP_ROOT/prim_ok.sh"
-cat > "$PRIM_OK" <<'PRIMEOF'
-#!/usr/bin/env bash
-set -uo pipefail
-. "$(dirname "$0")/prim.sh"
-t=$(tmpdir) || exit 1
-with_lock "$t/lock" do_work
-printf 'x\n' | atomic_write "$t/out"
-here=$(canon_path "$0")
-mkdir -p "$t/locks"
-# prim-ok: the scratch dir is the fixture under test
-d=$(mktemp -d "${TMPDIR:-/tmp}/y.XXXXXX")
-PRIMEOF
-OUT15Q="$(bash "$LINT" "$PRIM_OK" 2>&1)"
-if grepq "$OUT15Q" -F '[prim-'; then fail "15p lib calls and a prim-ok line must be clean" "$OUT15Q"; else pass "15p lib calls, mkdir -p and prim-ok are clean"; fi
-PRIM_NOOK="$TMP_ROOT/prim_nook.sh"
-grep -v 'prim-ok' "$PRIM_OK" > "$PRIM_NOOK"
-OUT15V="$(bash "$LINT" "$PRIM_NOOK" 2>&1)"
-if grepq "$OUT15V" -F '[prim-tmpdir]'; then pass "15p the same fixture without prim-ok is flagged"; else fail "15p removing prim-ok must expose the tmpdir finding" "$OUT15V"; fi
 mkdir -p "$TMP_ROOT/prim-skip"
 cp "$PRIM_BAD" "$TMP_ROOT/prim-skip/normal.sh"
 OUT15N="$(bash "$LINT" "$TMP_ROOT/prim-skip/normal.sh" 2>&1)"
 if grepq "$OUT15N" -F '[prim-'; then pass "15p a normal-name file in the skip directory is scanned"; else fail "15p a normal-name file in the skip directory must be scanned" "$OUT15N"; fi
-cp "$PRIM_BAD" "$TMP_ROOT/prim-skip/test-thing.sh"
-OUT15R="$(bash "$LINT" "$TMP_ROOT/prim-skip/test-thing.sh" 2>&1)"
-if grepq "$OUT15R" -F '[prim-'; then fail "15p a test-* file must not be scanned" "$OUT15R"; else pass "15p a test-* file is not scanned"; fi
-cp "$PRIM_BAD" "$TMP_ROOT/prim-skip/prim.sh"
-OUT15S="$(bash "$LINT" "$TMP_ROOT/prim-skip/prim.sh" 2>&1)"
-if grepq "$OUT15S" -F '[prim-'; then fail "15p the lib's own prim.sh must not be scanned" "$OUT15S"; else pass "15p prim.sh is not scanned"; fi
+for _n in test-thing.sh prim.sh; do
+    cp "$PRIM_BAD" "$TMP_ROOT/prim-skip/$_n"
+    OUT15R="$(bash "$LINT" "$TMP_ROOT/prim-skip/$_n" 2>&1)"
+    if grepq "$OUT15R" -F '[prim-'; then fail "15p $_n must not be scanned" "$OUT15R"; else pass "15p $_n is not scanned"; fi
+done
 PRIM_BASE="$TMP_ROOT/prim_base.tsv"
-printf '%s\tprim-tmpdir\t1\n%s\tprim-lock\t2\n%s\tprim-atomic\t2\n%s\tprim-canon\t2\n' "$PRIM_BAD" "$PRIM_BAD" "$PRIM_BAD" "$PRIM_BAD" > "$PRIM_BASE"
+printf '%s\tprim-tmpdir\t1\n%s\tprim-lock\t1\n%s\tprim-atomic\t2\n%s\tprim-canon\t2\n' "$PRIM_BAD" "$PRIM_BAD" "$PRIM_BAD" "$PRIM_BAD" > "$PRIM_BASE"
 OUT15T="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15T" -F '[prim-'; then fail "15p baselined findings must be accepted" "$OUT15T"; else pass "15p baselined findings are accepted"; fi
 cat >> "$PRIM_BAD" <<'PRIMEOF'
-d2=$(mktemp -d "${TMPDIR:-/tmp}/z.XXXXXX")
+d2=$(mktemp -d --suffix=.d "$TMPDIR/z.XXXXXX")
 PRIMEOF
 OUT15U="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
-if grepq "$OUT15U" -F '[prim-tmpdir]'; then pass "15p one new ad-hoc tmpdir over the baseline is refused"; else fail "15p a new finding over the baseline must be refused" "$OUT15U"; fi
+if grepq "$OUT15U" -F '[prim-tmpdir]'; then pass "15p one new finding over the baseline is refused"; else fail "15p a new finding over the baseline must be refused" "$OUT15U"; fi
 # shellcheck disable=SC2016  # the forms are fixture text, not expansions
 for _f in \
-    'prim-tmpdir|t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' \
-    'prim-lock|mkdir "$LOCKDIR" || exit 1' \
+    'prim-tmpdir|t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p "$TMPDIR" x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -u "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX.d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"".d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR"/x.XXXXXX"$ext")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" 2>/dev/null --suffix=.d)' \
+    'prim-tmpdir|t=$(mktemp -d $TMPDIR/x.XXXXXX`date +%s`)' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir="$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p"$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x")' \
+    'prim-tmpdir|t=$(mktemp -d -t x)' \
+    'prim-tmpdir|t=$(mktemp -d -t "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" "$TMPDIR/y.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"); u=$(mktemp -d -t y)' \
+    'mkdir-claim|mkdir "$LOCKDIR" || exit 1' \
+    'mkdir-claim|while ! mkdir "$x.lock" 2>/dev/null; do sleep 1; done' \
     'prim-lock|flock -x 9' \
-    'prim-atomic|mv -f "$tmpfile" "$dest"' \
-    'prim-atomic|sed -i "s/a/b/" "$dest"' \
+    'prim-lock|( flock -w 5 9 || exit 1; work ) 9>"$x.lock"' \
+    'prim-lock|flock -n "$x.lock" work' \
+    'prim-lock|flock -x 9 # prim-ok: no comment quiets it' \
+    'prim-atomic|tmp=$(mktemp); work > "$tmp" && mv -f "$tmp" "$dest"' \
+    'prim-atomic|tmp="$(mktemp -t x.XXXXXX)" || exit 1; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp="$(mktemp "${TMPDIR:-$HOME}/x.XXXXXX")" || exit 1; mv -- "$tmp" "$dest"' \
+    'prim-atomic|tmp="$TMPDIR/x.$$"; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp=$(mktemp --tmpdir x.XXXXXX) || exit 1; mv "$tmp" "$dest"' \
+    'prim-atomic|d=$(mktemp -d -t x.XXXXXX); tmp="$d/out"; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp="$dest.tmp"; work > "$tmp" && mv "$tmp" "$dest"' \
+    'prim-lock|[ "$(uname -s)" = Darwin ] && opt=-x; flock -x 9' \
+    'prim-lock|flock -x 9 # command -v flock' \
+    'prim-lock|if [ "$(uname -s)" != Linux ]; then ns=none; fi; flock -x 9' \
+    'prim-lock|if [ "$(uname -s)" != Linux ]; then echo "not tried here" >&2; fi; flock -x 9' \
+    'prim-lock|lin() { [ "$(uname -s)" = Linux ] || return 1; }; flock -x 9' \
+    'prim-atomic|tmp=/run/x.$$; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp="/run/x.json"; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp=.staged; work > "$tmp" && mv -f "$tmp" "$1"' \
+    'prim-atomic|tmp="${1%/*}/.staged"; work > "$tmp" && mv -f "$tmp" "$1"' \
+    'prim-atomic|sed -i"" "s/a/b/" "$dest"' \
+    'prim-atomic|sed -i "" "s/a/b/" "$dest" # gnu-ok: BSD spelling' \
+    'gnu-flag|sed -i "s/a/b/" "$dest"' \
     'prim-canon|here=$(readlink -f "$0")' \
-    'prim-canon|there=$(realpath "$1")'; do
+    'prim-canon|there=$(realpath "$1")' \
+    'prim-canon|there=$(realpath -m "$1")' \
+    'prim-canon|there=$(realpath "$1" || true)' \
+    'prim-canon|if there=$(realpath "$1" || true); then echo ok; fi' \
+    'prim-canon|there=$(realpath -m "$1"); [ -n "$there" ] && echo ok' \
+    'prim-canon|key=$(realpath -- "$1" | cksum)'; do
     _t="${_f%%|*}"; _form="${_f#*|}"
     PRIM_ONE="$TMP_ROOT/prim_one.sh"
     printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$_form" > "$PRIM_ONE"
     OUT15O="$(bash "$LINT" "$PRIM_ONE" 2>&1)"
     if grepq "$OUT15O" -F "[$_t] line 3:"; then pass "15p alone, '$_form' is flagged as $_t"; else fail "15p alone, '$_form' must be flagged as $_t" "$OUT15O"; fi
 done
-PRIM_PROBE_F="$TMP_ROOT/prim_probe.sh"
-cat > "$PRIM_PROBE_F" <<'PRIMEOF'
-#!/usr/bin/env bash
-set -uo pipefail
-command -v flock >/dev/null 2>&1 || exit 1
-command -v flock >/dev/null 2>&1 && flock -x 9
-if command -v realpath >/dev/null 2>&1; then p=$(realpath "$1"); fi
-PRIMEOF
-OUT15W="$(bash "$LINT" "$PRIM_PROBE_F" 2>&1)"
-if grepq "$OUT15W" -F '[prim-lock] line 3:'; then fail "15p a probe-only line must not be flagged" "$OUT15W"; else pass "15p a probe-only line is not flagged"; fi
-if grepq "$OUT15W" -F '[prim-lock] line 4:'; then pass "15p a flock call sharing a line with its probe is flagged"; else fail "15p a flock call sharing a line with its probe must be flagged" "$OUT15W"; fi
-if grepq "$OUT15W" -F '[prim-canon] line 5:'; then pass "15p a realpath call sharing a line with its probe is flagged"; else fail "15p a realpath call sharing a line with its probe must be flagged" "$OUT15W"; fi
-
-_test_prim_probes
+# shellcheck disable=SC2016  # the forms are fixture text, not expansions
+for _form in \
+    't=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1' \
+    't="$(mktemp -d "$(dirname "$dir")/.seed.XXXXXX")" || exit 1' \
+    't=$(mktemp -d -t x.XXXXXX 2>/dev/null) || exit 1' \
+    't=$(mktemp -dq "$TMPDIR"/x.XXXXXXXX) || exit 1' \
+    't=`mktemp -d "/var/x.XXXXXX"`; u=$(mktemp -d "$t/y.XXXXXX") || exit 1' \
+    'mktemp -d "$TMPDIR/x.XXXXXX"' \
+    'f=$(mktemp -t x.XXXXXX 2>/dev/null) || exit 1' \
+    't=$(tmpdir) || exit 1; with_lock "$t/lock" do_work' \
+    'mkdir -p "$t/locks"' \
+    'command -v flock >/dev/null 2>&1 || exit 1; flock -x 9' \
+    'case "$OSTYPE" in linux*) ;; *) exit 1 ;; esac; flock -x 9' \
+    'himmel_flock -x 9' \
+    'echo "flock -x is not there"' \
+    'for tool in flock jq; do :; done' \
+    'tmp=$(mktemp "$dest.XXXXXX") || exit 1; mv -f "$tmp" "$dest"' \
+    'tmp="$(mktemp "${dest%/*}/.x.XXXXXX")" || exit 1; mv -f "$tmp" "$dest"' \
+    'tmp="$dest.$$.tmp"; mv -f "$tmp" "$dest"' \
+    'name="$(date +%s)-$$"; tmp="$dir/.tmp/$name"; mv -f "$tmp" "$dir/$name"' \
+    'd=$(mktemp -d -t x.XXXXXX); tmp="$d/a"; mv "$tmp" "$d/b"' \
+    'sed -i.bak "s/a/b/" "$dest"' \
+    'here=$(canon_path "$0")' \
+    'there=$(realpath "$1") || exit 1' \
+    'if there=$(realpath "$1" 2>/dev/null); then :; fi' \
+    '[ "$(uname -s)" = Linux ] || exit 1; there=$(realpath -m "$1")' \
+    'command -v realpath >/dev/null 2>&1 || exit 1' \
+    'printf "%s\n" "ERR: realpath not on PATH" >&2'; do
+    PRIM_ONE="$TMP_ROOT/prim_one.sh"
+    printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$_form" > "$PRIM_ONE"
+    OUT15Q="$(bash "$LINT" "$PRIM_ONE" 2>&1)"
+    if grepq "$OUT15Q" -F '[prim-'; then fail "15p '$_form' breaks nowhere and must be quiet" "$OUT15Q"; else pass "15p '$_form' breaks nowhere and is quiet"; fi
+done
 
 printf '\nCase 15m: a bare mkdir claim is flagged whatever the folder is called\n'
 CLAIM_ONE="$TMP_ROOT/claim_one.sh"
@@ -1722,12 +1669,43 @@ EOF
         cp "$CLEAN" "$TMP_ROOT/parallel-files/pad-$idx.sh"
         PAR_ARGS+=("$TMP_ROOT/parallel-files/pad-$idx.sh")
     done
-    if SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
+    if CI=true SC_MARKERS="$TMP_ROOT/parallel-markers" PATH="$TMP_ROOT/parallel-bin:$PATH" bash "$LINT" "${PAR_ARGS[@]}" > "$TMP_ROOT/parallel.out" 2>&1 &&
         (set -- "$TMP_ROOT/parallel-markers/"*; [ "$#" -eq 2 ] && [ -f "$1" ] && [ -f "$2" ]); then
         pass "independent ShellCheck batches overlap"
     else
         fail "independent ShellCheck batches did not overlap" "$(cat "$TMP_ROOT/parallel.out")"
     fi
+fi
+if python3 -c 'import fcntl' 2>/dev/null; then
+    mkdir -p "$TMP_ROOT/place-bin" "$TMP_ROOT/place-home/.himmel/locks"
+    cat > "$TMP_ROOT/place-bin/shellcheck" <<'EOF'
+#!/usr/bin/env bash
+echo ran >> "$SC_RAN"
+EOF
+    chmod +x "$TMP_ROOT/place-bin/shellcheck"
+    place_lint() { env CI="$1" HOME="$2" SC_RAN="$TMP_ROOT/place-ran" PATH="$TMP_ROOT/place-bin:$PATH" bash "$LINT" "$CLEAN"; }
+    python3 - "$TMP_ROOT/place-home/.himmel/locks" <<'PY' &
+import fcntl, os, pathlib, sys, time
+folder = pathlib.Path(sys.argv[1])
+held = [(folder / f"shellcheck-{n}").open("a") for n in range(os.cpu_count() or 1)]
+for lock in held:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+(folder / "held").touch()
+time.sleep(600)
+PY
+    PLACE_HOLDER=$!
+    while [ ! -e "$TMP_ROOT/place-home/.himmel/locks/held" ] && kill -0 "$PLACE_HOLDER" 2>/dev/null; do sleep 0.1; done
+    if place_lint true "$TMP_ROOT/place-home" > "$TMP_ROOT/place-ci.out" 2>&1 && [ -e "$TMP_ROOT/place-ran" ] && ! grep -q waiting "$TMP_ROOT/place-ci.out"; then pass "with CI set ShellCheck waits for no other run"; else fail "with CI set ShellCheck did not run"; fi
+    rm -f "$TMP_ROOT/place-ran"
+    place_lint '' "$TMP_ROOT/place-home" > "$TMP_ROOT/place.out" 2>&1 &
+    PLACE_RUN=$!
+    while ! grep -q 'waiting' "$TMP_ROOT/place.out" && kill -0 "$PLACE_RUN" 2>/dev/null; do sleep 0.1; done
+    if grep -q 'waiting' "$TMP_ROOT/place.out" && [ ! -e "$TMP_ROOT/place-ran" ]; then pass "ShellCheck waits while other runs hold all places"; else fail "ShellCheck ran although other runs hold all places" "$(cat "$TMP_ROOT/place.out")"; fi
+    kill "$PLACE_HOLDER" 2>/dev/null
+    wait "$PLACE_HOLDER" 2>/dev/null
+    if wait "$PLACE_RUN" && [ -e "$TMP_ROOT/place-ran" ]; then pass "it goes on when a run that held them is killed"; else fail "the waiting run did not finish" "$(cat "$TMP_ROOT/place.out")"; fi
+    : > "$TMP_ROOT/no-folder"
+    if place_lint '' "$TMP_ROOT/no-folder" >/dev/null 2>&1; then pass "a home that can't hold the locks does not stop the lint"; else fail "a home that can't hold the locks stops the lint"; fi
 fi
 if command -v shellcheck >/dev/null 2>&1; then
     SC_FMT_DIR="$TMP_ROOT/sc-fmt"
@@ -2054,7 +2032,7 @@ EOF
     for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/more$reader.sh"; done
     echo ':' >> "$SRC/lib/quiet"
     sources_commit "six files and the library"
-    CI="" SHELL_LINT_JOBS="" SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
+    CI="" HOME="$TMP_ROOT/few-home" SHELL_LINT_JOBS="" SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
     if [ "$SRC_RC" -eq 0 ] && [ "$(wc -l < "$TMP_ROOT/few-calls")" -ge 4 ] && ! grep -q together "$TMP_ROOT/few-calls"; then pass "21z outside CI one ShellCheck runs at a time"; else fail "21z ShellChecks ran side by side, or not at all (exit $SRC_RC)" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
     if [ "$(grep -c '^[1-4]$' "$TMP_ROOT/few-calls")" -eq "$(wc -l < "$TMP_ROOT/few-calls")" ]; then pass "21z changed files go out in small groups too"; else fail "21z a ShellCheck got a long list" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
 fi
@@ -2151,16 +2129,36 @@ cat > "$STUB22H/bin/git" <<'EOF'
 EOF
 chmod +x "$STUB22H/bin/git"
 cp "$PC_YAML" "$STUB22H/" && echo 'exit 0' > "$STUB22H/scripts/ci/lint-changed.sh"
-for _v in 0.9.0 0.11.0; do
+for _v in 0.9.0 0.12.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"
     OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" bash "$STEP22H" 2>&1)"; EC22H=$?
     if [ "$_v" = 0.9.0 ]; then
-        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.11.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.12.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
     else
-        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.11.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.12.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
     fi
 done
+
+STEP22I="$TMP_ROOT/step22i.sh"
+awk '/- name: pinned shellcheck for shell-lint/ {f=1; next} f && /^      - / {exit} f' <<< "$LINT_JOB" > "$TMP_ROOT/step22i.yml"
+assert_not_contains "22i the step also runs in the CI image, which can be older than the pin" " if:" "$(cat "$TMP_ROOT/step22i.yml")"
+sed -n 's/^          //p' "$TMP_ROOT/step22i.yml" > "$STEP22I"
+mkdir -p "$STUB22H/.github/ci-image" && cp "$REPO_ROOT/.github/ci-image/requirements-shellcheck.txt" "$STUB22H/.github/ci-image/"
+cat > "$STUB22H/bin/python" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$RUNNER_TEMP/pip"
+EOF
+chmod +x "$STUB22H/bin/python"
+for _v in 0.11.0 0.12.0; do
+    mkdir -p "$TMP_ROOT/run22i-$_v" && : > "$TMP_ROOT/run22i-$_v/path"
+    printf '#!/bin/sh\necho "version: %s"\n' "$_v" > "$STUB22H/bin/shellcheck"
+    OUT22I="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" RUNNER_TEMP="$TMP_ROOT/run22i-$_v" GITHUB_PATH="$TMP_ROOT/run22i-$_v/path" bash -e "$STEP22I" 2>&1)"; EC22I=$?
+    if [ "$EC22I" -eq 0 ]; then pass "22i the step ends well with shellcheck $_v on PATH"; else fail "22i the step ended with $EC22I" "$OUT22I"; fi
+done
+assert_contains "22i an older shellcheck is replaced from the hashed file" "--require-hashes" "$(cat "$TMP_ROOT/run22i-0.11.0/pip" 2>&1)"
+assert_contains "22i the new one comes first on PATH" "$TMP_ROOT/run22i-0.11.0/shellcheck-pinned/bin" "$(cat "$TMP_ROOT/run22i-0.11.0/path")"
+if [ ! -e "$TMP_ROOT/run22i-0.12.0/pip" ] && [ ! -s "$TMP_ROOT/run22i-0.12.0/path" ]; then pass "22i the pinned one stays as it is"; else fail "22i the pinned shellcheck was installed again" "$OUT22I"; fi
 
 if [ "$HAVE_SHELLCHECK" -eq 1 ] && python3 -I -c 'import pre_commit, identify' 2>/dev/null; then
     REUSE_DIR="$TMP_ROOT/reuse-repo"
@@ -2186,6 +2184,7 @@ repos:
         types: [shell]
         exclude: '^z-excluded/'
         alias: sc-alias
+        stages: [manual]
 EOF
         git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
         for ((idx=1; idx<=128; idx++)); do
@@ -2210,14 +2209,14 @@ EOF
     fi
     (
         cd "$REUSE_DIR" || exit 2
-        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
-        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        sed 's/\[manual\]/[pre-commit]/' .pre-commit-config.yaml > ../reuse-config && cp ../reuse-config .pre-commit-config.yaml || exit 2
+        git commit -qam commit-stage && git checkout -qb stage-topic || exit 2
         printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
-        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff stage-topic || exit 2
     ) || exit 2
     OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
     if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
-        pass "CI reuse falls back for hooks outside the pre-commit stage"
+        pass "CI reuse falls back for a hook that the sweep on GitHub does not run"
     else
         fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
     fi
@@ -2226,6 +2225,22 @@ else
 fi
 
 _test_kill_after
+
+printf '\nCase 23b: what the hook at a commit stopped before is stopped here\n'
+BX="$TMP_ROOT/bash-ext"
+mkdir -p "$BX"
+(
+    cd "$BX" || exit 2
+    git init -q -b main && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m base || exit 2
+    printf '# shellcheck shell=bash\nset -e\n' > lib.bash
+    git add lib.bash
+) || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --staged 2>&1)"
+assert_contains "a staged .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+git -C "$BX" commit -qm lib || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"
+assert_contains "a changed .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+if grepq "$(cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv")" -x shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
 
 printf '\nCase 24: baseline growth needs a reason\n'
 

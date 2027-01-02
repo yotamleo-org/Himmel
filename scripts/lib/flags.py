@@ -24,7 +24,7 @@ def _conf_value(key):
         try:
             lines = open(os.path.join(d, fn), encoding='utf-8', errors='replace').read().splitlines()
         except OSError:
-            continue  # swallow-ok: a missing layer falls through to the next one
+            continue
         for line in lines:
             line = line.rstrip('\r')
             if not line.strip() or line.lstrip().startswith('#') or '=' not in line:
@@ -36,7 +36,7 @@ def _conf_value(key):
             if v[:1] in ('"', "'") and v.find(v[0], 1) > 0:
                 v = v[1:v.find(v[0], 1)]
             else:
-                v = re.split(r'\s#', v, 1)[0].strip()
+                v = re.split(r'\s#', v, maxsplit=1)[0].strip()
             if v:
                 return v
     return ''
@@ -59,7 +59,7 @@ def himmel_flag(name):
         with open(reg, encoding='utf-8') as registry:
             rows = registry.read().splitlines()
     except OSError as e:
-        raise FlagError('cannot read the registry %s (%s)' % (reg, e))
+        raise FlagError('cannot read the registry %s (%s)' % (reg, e)) from e
     default = None
     for line in rows:
         if line and not line.startswith('#'):

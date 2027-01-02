@@ -124,7 +124,7 @@ def class_module(*args):
     try:
         r = subprocess.run(["node", CLASS_MODULE, *args], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
-        raise ClassModuleError("the class module did not run (%s)" % type(e).__name__)
+        raise ClassModuleError("the class module did not run (%s)" % type(e).__name__) from e
     if r.returncode != 0:
         raise ClassModuleError("the class module exited %d: %s" % (r.returncode, r.stderr.strip()))
     return r.stdout.strip()

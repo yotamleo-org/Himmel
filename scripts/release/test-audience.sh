@@ -32,7 +32,7 @@ check('no row names a guard script by its exact path (the registry holds its aud
 const resolve = (f) => rows.reduce((acc, r) => (r.re.test(f) ? r.audience : acc), a.default);
 const SAMPLES = { 'README.md': 'adopter', 'scripts/guardrails/guards.json': 'adopter', 'scripts/himmel/registry-effective.mjs': 'adopter', 'scripts/lib/policy.sh': 'adopter',
   'scripts/himmel/test-engine-record-schema.sh': 'internal', 'docs/internals/enforcement.md': 'internal', 'scripts/release/deletion-schedule.json': 'internal',
-  'scripts/guardrails/hand-table-extract.mjs': 'internal', 'scripts/handover/chief-kit/go-batch.sh': 'internal' };
+  'scripts/guardrails/hand-table-extract.mjs': 'internal', 'scripts/handover/chief-kit/relay-batch.sh': 'internal' };
 check('sample files resolve to their audience', Object.entries(SAMPLES).filter(([f, want]) => resolve(f) !== want).map(([f, want]) => `${f} is ${resolve(f)}, want ${want}`));
 console.log(out.join('\n'));
 EOF

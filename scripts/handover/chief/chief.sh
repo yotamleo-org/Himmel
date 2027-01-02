@@ -22,8 +22,7 @@
 # the default — see below), ACTION_ZERO_SCRIPT (the
 # action-zero.sh that `next` pre-computes into the successor doc),
 # ACTION_ZERO_SECS (its bound, default 300).
-# Each CHIEF_* env seam above, and CHIEF_CONTEXT and CHIEF_BUS_*, still reads
-# its old name, CONSOLE_*.
+# Each CHIEF_* env seam above, and CHIEF_CONTEXT, still reads its old name, CONSOLE_*.
 # Flag seams: --name (both commands; on next it selects which chief
 # succession to continue) --dry-run --model --bucket --prefix --project
 # --doc
@@ -280,19 +279,6 @@ console_metadata() {
     bun "$repo/scripts/telegram/chief-route.ts" register "$1" "$bucket" "${project_dir:-$repo}" >/dev/null 2>&1 || true
 }
 
-CHIEF_BUS_PREDECESSOR=""
-
-bus_probe_out=""
-console_bus_opted_in() {
-    local bus_names
-    bus_probe_out=""
-    bus_names="$(node "${CHIEF_BUS_PROFILES_MJS:-$HERE/../../lanes/plugin-profiles.mjs}" chief --mcp-servers 2>&1)" || { bus_probe_out="$bus_names"; return 2; }
-    case "$bus_names" in
-        *'"himmel-bus"'*) return 0 ;;
-    esac
-    return 1
-}
-
 wrap_subtree_gate() {
     local sub src=0 plan kills blocks pid subs sp cmd now
     sub=$(bash "${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}" 2>&1) || src=$?
@@ -329,7 +315,7 @@ wrap_subtree_gate() {
         exit 5
     fi
     for pid in $kills; do
-        if { ps -ww -o args= -p "$pid" 2>/dev/null || ps -o args= -p "$pid" 2>/dev/null; } | grep -Eq '^([^ ]*/)?(bash|sh|zsh) ([^ ]*/)?chief-wait\.sh( |$)'; then
+        if grep -Eq '^([^ ]*/)?(bash|sh|zsh) ([^ ]*/)?chief-wait\.sh( |$)' < <(ps -ww -o args= -p "$pid" 2>/dev/null || ps -o args= -p "$pid" 2>/dev/null); then
             while read -r _ sp cmd; do
                 now=$(ps -ww -o args= -p "$sp" 2>/dev/null || ps -o args= -p "$sp" 2>/dev/null) || now=""
                 [ -n "$now" ] || continue
@@ -916,7 +902,7 @@ if [ -n "${MODEL:-}" ]; then
     model="$MODEL"
 elif [ -n "${CHIEF_MODEL:-}" ]; then
     model="$CHIEF_MODEL"
-elif ! model="$(node "$HERE/../../lanes/route.mjs" ask --kind chief --no-lanes 2>/dev/null | jq -er 'select(.refusal == null) | .model | strings' 2>/dev/null)" || [ -z "$model" ]; then  # swallow-ok: no route refuses the launch on the next line
+elif ! model="$(node "$HERE/../../lanes/route.mjs" ask --kind chief --no-lanes 2>/dev/null | jq -er 'select(.refusal == null) | .model | strings' 2>/dev/null)" || [ -z "$model" ]; then
     err "scripts/lanes/route.mjs gave no route for kind chief, so this chief has no model; fix the router, or pass --model <name> (or CHIEF_MODEL) to launch on a named model"
     exit 2
 fi
@@ -949,15 +935,6 @@ launch_cmd() {
     # launch-guard-ok: printed hint, not an exec
     claude_cmd="$(printf '%s claude --settings %q --model %q %s--append-system-prompt-file %q --autocompact %s -n %s "load %s and continue"' \
         "$CHIEF_LAUNCH_ENV" "$console_settings" "$launch_model" "$mcp_flags" "$chief_brief" "$console_autocompact" "$1" "$2")"
-    local bus_opt=0
-    console_bus_opted_in || bus_opt=$?
-    [ "$bus_opt" -ne 2 ] || err "WARN the console bus profile probe failed ($bus_probe_out); the printed console line runs claude unbound"
-    if [ "$bus_opt" -eq 0 ]; then
-        local bus_exec
-        bus_exec="$(printf 'bash %q %q ' "$HERE/chief-bus-exec.sh" "$1")"
-        [ -z "$CHIEF_BUS_PREDECESSOR" ] || bus_exec+="$(printf -- '--predecessor %q ' "$CHIEF_BUS_PREDECESSOR")"
-        claude_cmd="$(printf 'if [ -f %q ]; then %s-- %s; else %s; fi' "$HERE/chief-bus-exec.sh" "$bus_exec" "$claude_cmd" "$claude_cmd")"
-    fi
     printf 'cd %q && { bash %q %s %s %s %s; %s; }' \
         "$repo" "$HERE/record-launch.sh" "$1" "$CHIEF_CONTEXT_RESOLVED_MODE" "$(chief_context_source_label "$CONTEXT_GIVEN")" "$console_autocompact" \
         "$claude_cmd"
@@ -1419,7 +1396,7 @@ orphan_gate_note=""
 check_no_orphan_pr() {
     local orphans rc=0
     orphan_gate_note=""
-    orphans="$(bash "$HERE/../orphan-pr-check.sh" --doc "$1" --repo "${project_dir:-$repo}")" || rc=$?  # swallow-ok: the rc is kept and only the check's exit 1 refuses
+    orphans="$(bash "$HERE/../orphan-pr-check.sh" --doc "$1" --repo "${project_dir:-$repo}")" || rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
         err "orphan-pr check unavailable (rc=$rc): handover not gated"
         orphan_gate_note="orphan-pr check unavailable (rc=$rc): this handover was not gated on unowned open PRs; run orphan-pr-check.sh"
@@ -1483,7 +1460,7 @@ owed_section() {
     local rows id kind epoch key chief text
     [ -s "$1/owed.jsonl" ] || return 0
     printf '## Owed\n\n'
-    if ! rows="$(bash "$kit/owe.sh" list --bucket "$1" 2>/dev/null)"; then  # swallow-ok: the branch writes that the ledger could not be read
+    if ! rows="$(bash "$kit/owe.sh" list --bucket "$1" 2>/dev/null)"; then
         printf 'The owed ledger %s/owed.jsonl could not be read: read it yourself before you act (chief-sections/owed.md).\n' "$1"
         return 0
     fi
@@ -1498,7 +1475,7 @@ untracked_section() {
     local manifest="${1%.md}.fleet.json" scan="${CHIEF_ORPHAN_SCAN:-$kit/orphan-scan.sh}" out lines rc=0
     [ -f "$manifest" ] && [ -f "$scan" ] || return 0
     out="$(timeout -k 2 "${CHIEF_ORPHAN_SCAN_TIMEOUT:-60}" bash "$scan" --fleet "$manifest" --self "$2" --repo "${project_dir:-$repo}" </dev/null 2>/dev/null)" || rc=$?  # swallow-ok: the rc is kept and a nonzero one is written into the section; gnu-ok: Linux-only kit
-    lines="$(printf '%s\n' "$out" | grep '^# orphan ')" || lines=""  # swallow-ok: no orphan line is grep's no-match rc
+    lines="$(printf '%s\n' "$out" | grep '^# orphan ')" || lines=""
     [ -n "$lines" ] || [ "$rc" -eq 0 ] || { printf '## Untracked sessions and PRs\n\nThe orphan scan did not complete (exit %s) and found nothing: run orphan-scan.sh --fleet %s yourself.\n' "$rc" "$manifest"; return 0; }
     [ -n "$lines" ] || return 0
     printf '## Untracked sessions and PRs\n\nWhat orphan-scan.sh found when this hand-over was written; the successor dispositions each BEFORE its first dispatch (adopt, relaunch, close or ignore).\n\n'
@@ -1540,7 +1517,7 @@ chain_order_line() {
     python3 -I -c '
 import json, sys
 names = [c.get("name", "") for c in json.load(open(sys.argv[1], encoding="utf-8"))]
-print("Chain order (focus-chains.json): " + "; ".join(n for n in names if n))' "$1/focus-chains.json" 2>/dev/null || true  # swallow-ok: an unreadable chains file leaves the block as the console wrote it
+print("Chain order (focus-chains.json): " + "; ".join(n for n in names if n))' "$1/focus-chains.json" 2>/dev/null || true
 }
 
 cap_lines() {
@@ -1917,7 +1894,7 @@ open_legs_block() {
         if [[ "$span" =~ $entry_re ]]; then seen=1; fi
     done < <(printf '%s\n' "$block" | grep -oE '`[A-Za-z0-9_.-]+:[^`[:space:]]*`')
     [ "$seen" -eq 1 ] || { printf '%s\n' "$block"; return 0; }
-    pools="$(printf '%s\n' "$block" | grep '^pool-disposition:')" || pools=""  # swallow-ok: no pool-disposition line is the common case
+    pools="$(printf '%s\n' "$block" | grep '^pool-disposition:')" || pools=""
     printf '%s\n' "${spans:-none }" | sed 's/ $//'
     [ -z "$pools" ] || printf '%s\n' "$pools"
 }
@@ -2008,7 +1985,7 @@ brief_seed_tokens() (
 
 record_usable() {
     local out
-    out="$(HANDOVER_DIR="$root" bash "$HERE/../chief-kit/worker-token.sh" gen "$1" 2>/dev/null)" || return 1  # swallow-ok: any state but ok keeps today's NONCE-UNKNOWN or brief seed
+    out="$(HANDOVER_DIR="$root" bash "$HERE/../chief-kit/worker-token.sh" gen "$1" 2>/dev/null)" || return 1
     case "$out" in *" state=ok") return 0 ;; esac
     return 1
 }
@@ -2042,7 +2019,7 @@ carry_live_workers() {
 $rows
 EOF
     if [ "${#seed_docs[@]}" -gt 0 ]; then
-        if ! out="$(brief_seed_tokens "$letter" "${seed_docs[@]}" </dev/null 2>/dev/null)" || [ "${out##*$'\n'}" != "#end" ]; then  # swallow-ok: library stderr could name a token; the failure is warned below
+        if ! out="$(brief_seed_tokens "$letter" "${seed_docs[@]}" </dev/null 2>/dev/null)" || [ "${out##*$'\n'}" != "#end" ]; then
             out=""
             printf 'next: warning: go-deliver.sh failed; workers without a usable span are carried as NONCE-UNKNOWN\n' >&2
         fi
@@ -2247,9 +2224,9 @@ must_open_notes_rows() {
     open_notes_read "$pdir" "$mirror"
     on_out="$OPEN_NOTES_OUT"
     last="${on_out##*$'\n'}"
-    ntr="$(printf '%s\n' "$on_out" | grep -c '^# open-notes:')" || ntr=0  # swallow-ok: grep -c exits 1 on a count of 0
-    nrows="$(printf '%s\n' "$on_out" | grep -c "^NOTE$tab")" || nrows=0  # swallow-ok: grep -c exits 1 on a count of 0
-    urows="$(printf '%s\n' "$on_out" | grep -c "^UNVERIFIED$tab")" || urows=0  # swallow-ok: grep -c exits 1 on a count of 0
+    ntr="$(printf '%s\n' "$on_out" | grep -c '^# open-notes:')" || ntr=0
+    nrows="$(printf '%s\n' "$on_out" | grep -c "^NOTE$tab")" || nrows=0
+    urows="$(printf '%s\n' "$on_out" | grep -c "^UNVERIFIED$tab")" || urows=0
     if [ "$ntr" -eq 0 ]; then
         verdict="no-trailer"
     elif [ "$ntr" -ne 1 ] || ! [[ "$last" =~ $trailer_re ]] || [ "${BASH_REMATCH[2]}" != "$nrows" ] || [ "${BASH_REMATCH[3]}" != "$urows" ]; then
@@ -2833,7 +2810,7 @@ doc_budget_report() {
 }
 
 inflight_rows() {
-    cd "$1/specs" 2>/dev/null || return 0  # swallow-ok: an unreadable source lists nothing
+    cd "$1/specs" 2>/dev/null || return 0
     find designs design plans plan proposals proposal -maxdepth 1 -type f -name '*.md' ! -name '*.md.*' -mtime "-$2" 2>/dev/null |  # gnu-ok: BSD find has -maxdepth too
         while IFS= read -r path; do printf '%s\t%s\n' "$(date -r "$path" '+%Y-%m-%d %H:%M')" "$path"; done
 }
@@ -2894,7 +2871,6 @@ cmd_next() {
     [ -n "$predecessor_tracker" ] || predecessor_tracker="none"
     predecessor_base="$(basename "$predecessor_doc")"
     predecessor_stem="${predecessor_base%.md}"
-    CHIEF_BUS_PREDECESSOR="$predecessor_stem"
     if [[ "$predecessor_stem" =~ ^[A-Z0-9]+-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}([A-Z]{1,2})-(.+)$ ]]; then
         predecessor_letter="${BASH_REMATCH[1]}"
         [ "${BASH_REMATCH[2]}" = "$name" ] || CHAIN_RENAMED=1
@@ -3129,7 +3105,7 @@ cmd_next() {
         hf_lastgo="$(bash "$facts" lastgo "$predecessor_doc" --repo "$repo")"
         hf_wrapped="$(wrapped_open_prs_section "$predecessor_doc")"
         hf_wrapped_bytes="$(printf '%s\n' "$hf_wrapped" | wc -c | tr -d ' ')"
-        hf_inflight="$(inflight_section "$predecessor_dir")" || hf_inflight=""  # swallow-ok: the listing fails open, it never stops a hand-over
+        hf_inflight="$(inflight_section "$predecessor_dir")" || hf_inflight=""
         hf_inflight_bytes=0
         [ -z "$hf_inflight" ] || hf_inflight_bytes="$(printf '\n%s\n' "$hf_inflight" | wc -c | tr -d ' ')"
         hf_owed="$(owed_section "$predecessor_dir")"
@@ -3408,21 +3384,6 @@ cmd_start() {
         exit 1
     fi
 
-    local start_pred=""
-    start_pred="$(sed -n '1s/^# .*successor to \([^[:space:]]*\)\.md\([[:space:]].*\)\{0,1\}$/\1/p' "$doc_abs")"
-    [ -z "$start_pred" ] || CHIEF_BUS_PREDECESSOR="$start_pred"
-
-    local bus_opt=0 bus_cli bus_st
-    console_bus_opted_in || bus_opt=$?
-    if [ "$bus_opt" -eq 0 ]; then
-        bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
-        if [ -x "$bus_cli" ] && bus_st="$("$bus_cli" status "$session" 2>/dev/null)" && [ "$bus_st" != "unbound" ]; then
-            err "refusing to start $doc_abs — bus session '$session' was already bound ($bus_st); run 'chief.sh recover \"$doc_abs\"' to create the next handover page"
-            exit 1
-        fi
-    fi
-
     local launch_line
     launch_line=$(launch_cmd "$session" "$doc_abs") || exit $?
 
@@ -3496,15 +3457,6 @@ cmd_recover() {
     fi
     recover_pred_lock_ok "$pred_abs" || exit 1
 
-    local rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" rec_bus_st=""
-    if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/himmel/bus/peers/${pred_stem}.json" ]; }; then
-        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
-        if rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
-            err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
-            exit 1
-        fi
-    fi
-
     if [ "$BUCKET_GIVEN" -eq 1 ] || [ "$PROJECT_GIVEN" -eq 1 ]; then
         target_dir="$state_dir"
     else
@@ -3528,8 +3480,6 @@ cmd_recover() {
             start_letter="$(next_letter "${BASH_REMATCH[3]}")" || { err "predecessor '$pred_base' is already at letter ZZ — no successor letter available (past ZZ)"; exit 1; }
         fi
     fi
-
-    CHIEF_BUS_PREDECESSOR="$pred_stem"
 
     local pred_live pred_dir_block pred_board pred_tracker carried_extra field fline
     local rec_workers rec_lockless rec_queue rec_go rec_acked rec_pools

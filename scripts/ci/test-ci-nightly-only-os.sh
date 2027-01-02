@@ -17,7 +17,7 @@ if [ "$(sed -n '/^    inputs:/,$ s/^      \([a-z_]*\):.*/\1/p' <<< "$dispatch")"
 else
   bad "workflow_dispatch has other inputs than store"
 fi
-if grep 'inputs\.' <<< "$stripped" | grep -qv 'SUITE_STORE: [$]{{ inputs.store }}'; then
+if grep -qv 'SUITE_STORE: [$]{{ inputs.store }}' < <(grep 'inputs\.' <<< "$stripped"); then
   bad "ci.yml reads another inputs.* value than store"
 else
   ok "ci.yml reads no inputs.* value but store"
