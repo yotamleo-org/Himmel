@@ -47,7 +47,7 @@ async function once(n, { repo, commit, cwd, command, work, out, timeoutS, sympto
     return { outcome: 'error', exit: null, infra: 'replay-error', why: `${cwd} is absent or a link at that commit`, lines: [], log, boxed: false };
   }
   const objects = join(git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']), 'objects');
-  const box = sandbox({ writable: [run], readable: [objects] });
+  const box = sandbox({ writable: [run], readable: [objects], own: dirs });
   const started = join(run, 'started');
   const wrapped = ['bash', '-c', SLOT, 'qa-reproduce', join(REPO, 'scripts/lib/suite-semaphore.sh'), ...(box ?? []), 'bash', '-c', START, 'qa-reproduce', started, ...command];
   const r = await runBounded(wrapped, { cwd: dir, env, timeoutS, log: join(out, log) });
@@ -59,8 +59,9 @@ function decide(runs, commit) {
   if (broken) return { verdict: 'INCONCLUSIVE', infra: broken.infra, reason: broken.why };
   const seen = runs.filter((r) => r.outcome === 'breach').length;
   if (seen === 2) return { verdict: 'PREEXISTING', reason: `the symptom shows twice on unpatched ${commit.slice(0, 12)}, so a fix may start; the root cause is not diagnosed and root is only the ticket id` };
-  const failed = runs.some((r) => r.exit !== 0) ? '; the command failed without the symptom, so read its logs before you accept this verdict' : '';
-  if (seen === 0) return { verdict: 'NOT-REPRODUCED', reason: `the command finished twice on unpatched ${commit.slice(0, 12)} (exit codes ${runs.map((r) => r.exit).join(' and ')}) and the symptom never showed, so write no fix${failed}` };
+  const codes = `exit codes ${runs.map((r) => r.exit).join(' and ')}`;
+  if (seen === 0 && runs.some((r) => r.exit !== 0)) return { verdict: 'INCONCLUSIVE', reason: `the command failed without the symptom (${codes}), so it may never have reached the bug; read its logs, repair the command and run this again` };
+  if (seen === 0) return { verdict: 'NOT-REPRODUCED', reason: `the command finished twice on unpatched ${commit.slice(0, 12)} (${codes}) and the symptom never showed, so write no fix` };
   return { verdict: 'INCONCLUSIVE', reason: 'flaky: the symptom showed in one run of two' };
 }
 
