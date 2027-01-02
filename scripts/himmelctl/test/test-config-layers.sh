@@ -106,6 +106,10 @@ HIMMELCTL_OPERATOR_PROC="$agent" run set commit.conventional off > /dev/null
 is "nor switch off the commit form there" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run set review.coderabbit off --layer project > /dev/null
 is "nor switch off CodeRabbit where the project chose it" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run set review.coderabbit off > /dev/null
+is "nor for the whole computer" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run reset review.coderabbit > /dev/null
+is "nor clear that choice" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run reset commit.tracker > /dev/null
 is "nor clear the project's ticket system" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run reset TICKET_ID_PATTERN > /dev/null

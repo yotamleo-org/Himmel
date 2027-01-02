@@ -5587,10 +5587,11 @@ function refuseConfWrite(verb, keys, args) {
       return 2;
     }
   }
-  if (args.dryRun || !(plain || args.layer === 'project')) return 0;
+  const everywhere = plain || (key && lunaConfigLib.isProtectedPath(dotted));
+  if (args.dryRun || !(everywhere || args.layer === 'project')) return 0;
   const gate = require('./lib/operator-gate.js').check();
   if (gate.ok) return 0;
-  console.error(`himmelctl: config ${verb}: ${dotted}${plain ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);
+  console.error(`himmelctl: config ${verb}: ${dotted}${everywhere ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);
   return 3;
 }
 

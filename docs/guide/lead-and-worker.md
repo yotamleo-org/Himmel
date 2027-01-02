@@ -49,13 +49,19 @@ reviewing agent. You configure it per project with `git config --local`:
 | | `off` | no code review |
 | `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
 | | `always`, `never` | for every change, or for none |
-| `review.coderabbit` | `best-effort` (default) | an open CodeRabbit comment holds the merge; with none, or with its limit used up, the merge goes on |
-| | `wait` | the same, but the merge also waits for its answer |
-| | `off` | CodeRabbit is not read |
 
 ```bash
 git config --local himmel.codeReview cross-family-only
 ```
+
+CodeRabbit, the review app on GitHub, has its own setting, for all your projects or for one
+(`--layer project`), which only you set: `himmelctl config set review.coderabbit <value>`.
+
+| Value | What happens |
+|---|---|
+| `best-effort` (default) | an open CodeRabbit comment holds the merge; with none, or with its limit used up, the merge goes on |
+| `wait` | the same, but the merge also waits for its answer |
+| `off` | CodeRabbit is not read |
 
 A merge by an agent without a recorded review goes on, with a note that names what is
 missing. Only `cross-family-only` makes it wait for the review.

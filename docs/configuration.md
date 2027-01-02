@@ -620,6 +620,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `initiative` | no | `scripts/himmelctl/bin.js` | Workflow steps performed proactively. |
 | `lanes` | no | `scripts/himmelctl/bin.js` | Lane switches. |
 | `commit` | no | `scripts/himmelctl/bin.js` | Commit message rules. |
+| `review.coderabbit` | yes | `scripts/himmelctl/bin.js` | How CodeRabbit counts before a merge. |
 | `hooks.plugin` | no | `scripts/himmelctl/bin.js` | Plugin hook switches. |
 | `handover.root` | no | `scripts/himmelctl/bin.js` | Directory holding handover state. |
 | `luna.vaultPath` | no | `scripts/himmelctl/bin.js` | Absolute path of the luna vault. |

@@ -52,7 +52,13 @@ older() { set_to ""; git config --local --unset himmel.coderabbit; git config --
 state() { cr_answer o r 42 abc123 | cut -d'|' -f"${1:-1}"; }
 merge() { local rc=0 out; out="$(cr_merge_gate 42 o/r 2>/dev/null)" || rc=$?; printf 'rc %s %s' "$rc" "$out"; }
 verdict() { local rc=0; cr_merge_gate 42 o/r > /dev/null 2>&1 || rc=$?; case "$rc" in 0) echo goes ;; 2) echo waits ;; *) echo "rc $rc" ;; esac; }
-each() { local v out=""; for v in "" best-effort wait off; do set_to "$v"; out="$out $(verdict)"; done; echo "${out# }"; }
+each() {
+  local v
+  for v in unset best-effort wait off; do HIMMEL_CONFIG_DIR="$tmp/conf-$v" verdict > "$tmp/says-$v" & done
+  wait
+  cat "$tmp/says-unset" "$tmp/says-best-effort" "$tmp/says-wait" "$tmp/says-off" | paste -sd ' ' -
+}
+for v in unset best-effort wait off; do mkdir "$tmp/conf-$v" || exit 1; [ "$v" = unset ] || echo "CODERABBIT=$v" > "$tmp/conf-$v/himmel.conf"; done
 
 limit_text='> ## Review limit reached
 > Enable usage-based reviews in Billing to review now. Otherwise, wait until the next included review is available.
