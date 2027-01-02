@@ -106,24 +106,24 @@ function movement(inWindow) {
   };
 }
 
-function funnel(vault, asOf, days) {
-  const start = shiftDate(asOf, -(days - 1));
-  const inWindow = (day) => day >= start && day <= asOf;
-  const clips = path.join(vault, "Clippings");
+function readClipHeader(file) {
+  const { lines, bounds } = parse(fs.readFileSync(file, "utf8"));
+  if (!bounds) return null;
+  return (key) => fmScalar(lines, bounds.close, key);
+}
 
+function pendingMedia(get) {
+  return get("ig_media_pending") === "true" || get("x_media_pending") === "true";
+}
+
+function scanIntakeAndMedia(clips, inWindow) {
   const intake = movement(inWindow);
   const enriched = movement(inWindow);
   const names = new Set();
   let waiting = 0;
-  const readClip = (file) => {
-    const { lines, bounds } = parse(fs.readFileSync(file, "utf8"));
-    if (!bounds) return null;
-    return (key) => fmScalar(lines, bounds.close, key);
-  };
-  const pendingMedia = (get) => get("ig_media_pending") === "true" || get("x_media_pending") === "true";
   let archived = 0;
   for (const name of mdFiles(path.join(clips, "_evidence"))) {
-    const get = readClip(path.join(clips, "_evidence", name));
+    const get = readClipHeader(path.join(clips, "_evidence", name));
     const isArchived = Boolean(get) && get("archived") === "true";
     if (isArchived) archived++;
     else names.add(name.slice(0, -3));
@@ -134,12 +134,19 @@ function funnel(vault, asOf, days) {
   }
   for (const name of mdFiles(clips)) {
     if (name === "_deferred.md") continue;
-    const get = readClip(path.join(clips, name));
+    const get = readClipHeader(path.join(clips, name));
     if (!get) continue;
     enriched.see(dayOf(get("media_enriched_at")));
     if (pendingMedia(get)) waiting++;
   }
+  return {
+    names,
+    intakeStage: { clips: names.size, archived, moved_in_window: intake.moved, last: intake.last },
+    mediaStage: { waiting, moved_in_window: enriched.moved, last: enriched.last },
+  };
+}
 
+function scanCitedStage(clips, names, inWindow) {
   const pages = movement(inWindow);
   const cited = new Set();
   let synthesisPages = 0;
@@ -157,7 +164,16 @@ function funnel(vault, asOf, days) {
     }
     if (pageCites && bounds) pages.see(dayOf(fmScalar(lines, bounds.close, "date")));
   }
+  return {
+    clips: cited.size,
+    share: names.size ? Math.round((cited.size / names.size) * 1000) / 1000 : 0,
+    synthesis_pages: synthesisPages,
+    moved_in_window: pages.moved,
+    last: pages.last,
+  };
+}
 
+function scanSubjectsStage(vault, inWindow) {
   let subjectLast = "";
   const created = new Set();
   const extended = new Set();
@@ -170,7 +186,15 @@ function funnel(vault, asOf, days) {
     if (inWindow(day)) touched.add(row.subject);
     if (day > subjectLast) subjectLast = day;
   }
+  return {
+    created: created.size,
+    extended: extended.size,
+    moved_in_window: touched.size,
+    last: subjectLast || null,
+  };
+}
 
+function scanActionsStage(vault, inWindow) {
   let appliedLast = "";
   const applied = new Set();
   const appliedInWindow = new Set();
@@ -186,26 +210,22 @@ function funnel(vault, asOf, days) {
     .filter((n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n))
     .map((n) => parseItems(sectionLines(fs.readFileSync(path.join(dailyDir, n), "utf8"), REPORT_HEADING)));
   const open = carryOver(lists).carried.filter((it) => !applied.has(it.id)).length;
+  return { open, applied: applied.size, moved_in_window: appliedInWindow.size, last: appliedLast || null };
+}
 
+function funnel(vault, asOf, days) {
+  const start = shiftDate(asOf, -(days - 1));
+  const inWindow = (day) => day >= start && day <= asOf;
+  const clips = path.join(vault, "Clippings");
+  const { names, intakeStage, mediaStage } = scanIntakeAndMedia(clips, inWindow);
   const stages = {
-    intake: { clips: names.size, archived, moved_in_window: intake.moved, last: intake.last },
-    cited: {
-      clips: cited.size,
-      share: names.size ? Math.round((cited.size / names.size) * 1000) / 1000 : 0,
-      synthesis_pages: synthesisPages,
-      moved_in_window: pages.moved,
-      last: pages.last,
-    },
-    subjects: {
-      created: created.size,
-      extended: extended.size,
-      moved_in_window: touched.size,
-      last: subjectLast || null,
-    },
-    actions: { open, applied: applied.size, moved_in_window: appliedInWindow.size, last: appliedLast || null },
-    media: { waiting, moved_in_window: enriched.moved, last: enriched.last },
+    intake: intakeStage,
+    cited: scanCitedStage(clips, names, inWindow),
+    subjects: scanSubjectsStage(vault, inWindow),
+    actions: scanActionsStage(vault, inWindow),
+    media: mediaStage,
   };
-  const owes = { actions: open > 0, media: waiting > 0 };
+  const owes = { actions: stages.actions.open > 0, media: stages.media.waiting > 0 };
   const stalled = Object.keys(stages).filter((k) => stages[k].moved_in_window === 0 && (owes[k] ?? true));
   return { as_of: asOf, window_days: days, ...stages, stalled };
 }
