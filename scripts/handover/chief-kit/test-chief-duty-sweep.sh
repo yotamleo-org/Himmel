@@ -127,7 +127,6 @@ set_answer() {
     awk -v a="$1" '/^## Results/ && !d { printf "> **Completes ticket:** %s\n\n", a; d = 1 } { print }' "$DOC1" > "$DOC1.new" && mv "$DOC1.new" "$DOC1"
 }
 go_owed() { printf '%s\n' "$OUT" | grep '^DUTY go-owed '; }
-merge_owed() { printf '%s\n' "$OUT" | grep '^DUTY merge-owed '; }
 COMPARE=" :: next: first compare with the PR text (gh pr view 101 --json body --jq .body) and take no when it says completes-ticket: no or leaves a remainder; then bash "
 for ans in yes no; do
     world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer "$ans"
@@ -153,8 +152,7 @@ hasnt "go-owed: and no command without the answer is printed" "ready-check.sh 10
 hasnt "go-owed: and none with a guessed one" "--contract yes 101" "$(go_owed)"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer yes; set_lane native
 sweep
-has "go-owed: a native worker's line is unchanged" "/auto-go.sh --dry-run --doc " "$(go_owed)"
-hasnt "go-owed: and carries no contract, auto-go reads the brief itself" "--contract" "$(go_owed)"
+has "go-owed: a native worker's line names the same readiness command" "/ready-check.sh --contract yes 101 $H1, then" "$(go_owed)"
 world; set_tail "- 10:05 READY 101 $H1 GREEN
 - 10:20 BLOCKED — needs a ruling"
 sweep
@@ -166,34 +164,8 @@ hasnt "go-owed: a READY at a head the PR no longer has is not listed" "go-owed" 
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
-has "merge-owed: t3 lane, GO file 11 min old" "DUTY merge-owed 101@$H7_1 :: " "$OUT"
-hasnt "merge-owed: and no go-owed beside it" "go-owed" "$OUT"
-for pair in "yes yes 1" "yes no 0" "no yes 1" "no no 0"; do
-    read -r ans signed want <<< "$pair"
-    world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer "$ans"
-    printf 'contract=%s\n' "$signed" > "$WORK/w/go/.locks/go/101.$H1"
-    touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-    sweep
-    check "merge-owed: doc $ans, GO $signed: the closing flag is printed $want time(s)" "$want" "$(merge_owed | grep -c -- ' 101 --jira-transition ')"
-done
-for ans in yes no none; do
-    world; set_tail "- 10:05 READY 101 $H1 GREEN"; [ "$ans" = none ] || set_answer "$ans"
-    touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-    sweep
-    hasnt "merge-owed: doc $ans, GO without a contract: no merge is printed" "merge-on-green.sh 101" "$(merge_owed)"
-    case "$ans" in
-        yes) has "merge-owed: doc yes, GO without a contract: the comparison comes first" "$COMPARE" "$(merge_owed)" ;;
-        none) has "merge-owed: neither has an answer: finding it is the next step" " :: next: find the answer: does PR 101 finish its ticket?" "$(merge_owed)" ;;
-    esac
-    [ "$ans" = none ] || has "merge-owed: doc $ans, GO without a contract: go.sh is the next step" "/go.sh --contract $ans 101 $H1 (" "$(merge_owed)"
-done
-world; set_tail "- 10:05 READY 101 $H1 GREEN"
-touch_at "$((NOW - 540))" "$WORK/w/go/.locks/go/101.$H1"
-sweep
-hasnt "merge-owed: GO file 9 min old waits" "merge-owed" "$OUT"
-touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"; set_lane native
-sweep
-hasnt "merge-owed: a native worker merges itself" "merge-owed" "$OUT"
+hasnt "a GO file, also an old one, gives the chief no merge to run" "merge-on-green.sh" "$OUT"
+hasnt "and no go-owed" "go-owed" "$OUT"
 
 world; set_tail "- 10:05 FINDING — which path do you want?"
 sweep
@@ -309,11 +281,6 @@ world
 printf '# '"$KP"'-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quoted from the brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — working\n' > "$DOC1"
 sweep
 hasnt "a marker above the Results section is not read" "answer-owed" "$OUT"
-world; mkdir -p "$B/a b"; DOC1="$B/a b/doc.md"; set_tail "- 10:05 READY 101 $H1 GREEN"; set_lane t3
-printf 'contract=no\n' > "$WORK/w/go/.locks/go/101.$H1"
-touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-sweep
-has "a path with a space is quoted in the printed merge command" "--worker-doc $B/a\\ b/doc.md " "$OUT"
 world; masked_runs success cancelled 1
 printf 'reserve %s 101 %s 12\n' "$NOW" "$H1" > "$WORK/w/state/chief-duty-sweep-reruns"
 sweep
@@ -418,10 +385,6 @@ printf '# open PRs unknown (the PR list failed)\n# disposition '"$KP"'-9201 list
 sweep
 has "dispatch-owed: open PRs unknown reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: open PRs unknown lists no ticket" "dispatch-owed" "$OUT"
-printf '# core-check failed: the classifier could not run\n# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
-sweep
-has "dispatch-owed: core-check failed reads as pool unread" "DUTY? pool unread" "$OUT"
-hasnt "dispatch-owed: core-check failed lists no ticket" "dispatch-owed" "$OUT"
 printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 touch_at "$(( $(date +%s) - 1860 ))" "$WORK/w/dispositions.txt"
 sweep
@@ -892,7 +855,7 @@ OUT=$(USER_SLUG=u HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DU
     CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
     CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" \
     bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B" 2>"$WORK/w/err")
-has "ds-r6: the GO root resolves through the library" "DUTY merge-owed 101@$H7_1" "$OUT"
+hasnt "ds-r6: the GO root resolves through the library, so its GO file clears the line" "go-owed" "$OUT"
 
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 verdict j101a 101 "$H2" GO
@@ -1095,11 +1058,11 @@ sweep_vat() {
 }
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
 sweep
-has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; auto-go refuses this head until it has one :: next: " "$OUT"
+has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; this head waits for it :: next: " "$OUT"
 SWL="$(grep 'DUTY judge-stale 101@' <<< "$OUT")"
 has "S1: the printed send-out command runs as it stands, up to its spec" "cannot read $WORK/w/spec-jp1.json" "$(bash -c "python3 ${SWL##*: python3 }" 2>&1)"
-SWV="${SWL#*(bash }"
-has "S1: the printed verdict command prints its arguments" "usage: verdict-go.sh" "$(bash -c "bash ${SWV%% prints the arguments*}" 2>&1)"
+SWV="${SWL#* with bash }"
+has "S1: the printed verdict command prints its arguments" "usage: write-verdict.sh" "$(bash -c "bash ${SWV%% (its header*}" 2>&1)"
 hasnt "S1: no go-owed beside judge-stale" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3600))"
 sweep

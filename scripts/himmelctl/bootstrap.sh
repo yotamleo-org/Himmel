@@ -30,6 +30,10 @@ if command -v node >/dev/null 2>&1; then
   exec node "$bin_js" "${handoff_args[@]}"
 fi
 
+# shellcheck source=../lib/preflight-adopter.sh
+# shellcheck disable=SC1091
+. "$script_dir/../lib/preflight-adopter.sh"
+
 absent=""
 t3_there() {
   local place
@@ -39,13 +43,15 @@ t3_there() {
   return 1
 }
 t3_there || absent="T3 Code (https://t3.codes), and "
-command -v git >/dev/null 2>&1 || absent="${absent}git (https://git-scm.com/downloads), and "
+git_from=https://git-scm.com/downloads
+[ "$(uname -s)" != Darwin ] || git_from="xcode-select --install"
+preflight_have git || absent="${absent}git ($git_from), and "
 agent=0
 for bin in claude codex agy gemini grok; do ! command -v "$bin" >/dev/null 2>&1 || agent=1; done
 [ "$agent" -eq 1 ] || absent="${absent}an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview), and "
 
 tools=""
-for bin in jq python3 gitleaks shfmt; do command -v "$bin" >/dev/null 2>&1 || tools="$tools $bin"; done
+for bin in jq python3 gitleaks shfmt; do preflight_have "$bin" || tools="$tools $bin"; done
 if [ "$(uname -s)" = Darwin ]; then
   tools="node$tools"
   line="brew install $tools"

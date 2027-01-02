@@ -522,8 +522,7 @@ for old in console-judge console-judge-ro; do
 done
 
 I1_NAMES='env-alias|env_alias|legacy-names|legacy_names_on|deprecated-forwarder|cr-merge-gate|cr-signal|bank-preflight\.sh|headed-arm-leg|close-wrapped-leg|clear-cr-marker|leg-pr-open|onsole-kit|onsole-wait|onsole\|chief\)-kit' # old-term-ok: the retired name is the input under test
-H1_FILES='scripts/hooks/chief-precompact-snapshot.sh
-scripts/hooks/guard-chief-foreground.sh
+H1_FILES='scripts/hooks/guard-chief-foreground.sh
 scripts/hooks/guard-judge-writes.sh
 scripts/hooks/guard-rm-writes.sh
 scripts/hooks/guard-chief-dispatch.sh
@@ -539,7 +538,7 @@ while IFS= read -r f; do
 done <<EOF
 $H1_FILES
 EOF
-check "H1 reads all nine files (not vacuous)" 9 "$h1_read"
+check "H1 reads all eight files (not vacuous)" 8 "$h1_read"
 H1_HITS="$(git -C "$ROOT" grep -n -E "$I1_NAMES" -- "$@")"
 h1_rc=$?
 check "H1 the swept hooks name no retired path ($H1_HITS)" "1:" "$h1_rc:$H1_HITS"
@@ -592,7 +591,6 @@ reject_old_flag scripts/cleanup/steering-cull-cadence.sh --console 64 run --cons
 reject_old_flag scripts/cleanup/steering-cull-cadence.sh --console 1 arm --console
 reject_old_flag scripts/eval/handover-cost.py --legs-after 2 --legs-after 2026-10-28 --dir "$FT/missing"
 reject_old_flag scripts/handover/chief-kit/gen-judge-brief.py --console 2 "$FT/missing.json" --console unused --bucket "$FT/bucket" --handover-root "$FT/root"
-reject_old_flag scripts/handover/chief-kit/verdict-go.sh --leg 2 unused NO-GO unused --leg
 reject_old_flag scripts/eval/worker-digest/worker_ledger.py --leg 2 record --digest "$FT/missing.json" --leg N1
 reject_old_flag scripts/eval/worker-digest/worker_ledger.py --console 2 record --digest "$FT/missing.json" --console unused
 

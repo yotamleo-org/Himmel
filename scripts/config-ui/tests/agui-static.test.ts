@@ -77,6 +77,7 @@ function dist(): { dir: string; outside: string } {
   const outside = join(base, "secret.js");
   writeFileSync(outside, "SECRET");
   symlinkSync(outside, join(dir, "link.js"));
+  symlinkSync(base, join(dir, "up"));
   return { dir, outside };
 }
 function boot(aguiDist: string) {
@@ -109,7 +110,7 @@ test("hashed assets are served with their types; /agui redirects to /agui/", asy
 
 test("traversal, a symlink out of dist, a directory and a missing file are 404", async () => {
   const base = boot(dist().dir);
-  for (const p of ["..%2fsecret.js", "%2e%2e%2fsecret.js", "..%2f..%2fserver.ts", "link.js", "sub", "sub/", "nope.js", "%E0%A4%A"]) {
+  for (const p of ["..%2fsecret.js", "%2e%2e%2fsecret.js", "..%2f..%2fserver.ts", "link.js", "up/secret.js", "up%2fsecret.js", "sub", "sub/", "nope.js", "%E0%A4%A"]) {
     const r = await fetch(`${base}/agui/${p}`);
     expect([p, r.status]).toEqual([p, 404]);
     expect(await r.text()).not.toContain("SECRET");

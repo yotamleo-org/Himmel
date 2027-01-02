@@ -46,7 +46,7 @@
       "agents": {
         "claude": "yes",
         "codex": "yes",
-        "antigravity": "no",
+        "antigravity": "yes",
         "grok": "no"
       },
       "needs": [
@@ -264,7 +264,7 @@
       "agents": {
         "claude": "yes",
         "codex": "yes",
-        "antigravity": "no",
+        "antigravity": "yes",
         "grok": "with-full-access"
       },
       "needs": [
@@ -1185,6 +1185,7 @@
     "jobs": {
       "why": "These build and test Himmel itself.",
       "ids": [
+        "before-after.yml:before-after",
         "config-ui-e2e.yml:part",
         "config-ui-e2e.yml:e2e",
         "controlplane.yml:controlplane-test",
@@ -1193,15 +1194,18 @@
         "core.yml:test",
         "core.yml:packages",
         "core.yml:build",
+        "lockfile-release-age.yml:started-results",
         "pr.yml:lint",
         "pr.yml:pick",
         "pr.yml:go",
         "pr.yml:part",
+        "pr.yml:whole-lint",
         "pr.yml:arch-package",
         "pr.yml:program",
         "pr.yml:model-run",
         "pr.yml:models",
         "pr.yml:tests",
+        "pr.yml:started-results",
         "test-record.yml:record",
         "test-record.yml:missing"
       ]

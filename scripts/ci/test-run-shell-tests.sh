@@ -898,10 +898,10 @@ fi
 
 out14j=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts 2>&1); rc14j=$?
 n14j=$(printf '%s\n' "$out14j" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
-if [ "$rc14j" -eq 0 ] && [ "$n14j" -eq 1 ]; then
-  pass "14j: production SUITE_TIER table classifies 1 suite in a full scan"
+if [ "$rc14j" -eq 0 ] && [ "$n14j" -eq 3 ]; then
+  pass "14j: production SUITE_TIER table classifies the 3 parts of test-check-ci.sh in a full scan"
 else
-  fail "14j: expected 1 tier skip; rc=$rc14j got $n14j"
+  fail "14j: expected 3 tier skips; rc=$rc14j got $n14j"
 fi
 
 echo "== Case 15: docs-only fast lane (--changed-since) =="
@@ -1015,8 +1015,6 @@ else
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
   check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
-  check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
-  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
@@ -1089,11 +1087,6 @@ else
   check_os_timeout_2267 Darwin "scripts/ci/test-run-shell-tests.sh" "3000"
   check_os_timeout_2267 Darwin "/repo/scripts/ci/test-run-shell-tests.sh" "3000"
   check_os_timeout_2267 Darwin "scripts/ci/test-run-shell-tests-timing.sh" "1200"
-  check_os_timeout_2267 Linux "scripts/hooks/test-block-edit-live-settings.sh" "600"
-  check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings.sh" "3600"
-  check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings.sh" "3600"
-  check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings-b.sh" "3600"
-  check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings-c.sh" "3600"
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences.sh" "1200"
@@ -1129,7 +1122,7 @@ else
   done
   for k2267 in "scripts/test-himmel-doctor.sh 604" "scripts/test-adopt-features.sh 1203" \
                "scripts/hooks/test-block-unresolved-cr-merge.sh 604" \
-               "scripts/hooks/test-block-edit-live-settings.sh 1803" "scripts/hooks/test-block-destructive-commands-d.sh 1204"; do
+               "scripts/hooks/test-block-destructive-commands-d.sh 1204"; do
     s2267=${k2267% *}; d2267=${k2267#* }
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     cap2267=$(eval "$fn2267"; uname() { printf 'Darwin\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$s2267")

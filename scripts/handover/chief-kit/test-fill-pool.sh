@@ -87,12 +87,11 @@ lst "$SRC" \
     "$(T LOCAL ACME-101 High v1.0.1 'fresh one' files=scripts/a.sh,scripts/b.sh)" \
     "$(T RESUME ACME-102 Medium v1.0.1 'merged partial' files=scripts/c.sh 'status=To Do' last=- 'partial=PR #55 merged, Remaining: edit c')" \
     "$(T MERGED-NOT-CLOSED ACME-103 Medium v1.0.1 'done work' files=- 'status=In Review' last=2026-12-01)" \
-    "$(T DESIGN ACME-104 NO-SPEC High v1.0.1 'needs a spec' files=-)" \
     "$(T SERIES LOCAL ACME-105,ACME-106 High v1.0.1 files=scripts/s.sh)" \
-    "# why ACME-101 listed LOCAL tier 1" "# why ACME-102 listed RESUME tier 1" "# why ACME-104 listed DESIGN tier 1" \
+    "# why ACME-101 listed LOCAL tier 1" "# why ACME-102 listed RESUME tier 1" \
     "$FO"
 rdr
-check "FP-kinds: three candidates" "3" "$(ncand)"
+check "FP-kinds: two candidates" "2" "$(ncand)"
 l101="$(line_of "$out" 'CAND ACME-101 ')"
 has "FP-kinds: a fresh LOCAL row is a build" "$l101" "CAND ACME-101 build fresh row=LOCAL"
 has "FP-kinds: the fresh row carries its files" "$l101" "files=scripts/a.sh,scripts/b.sh"
@@ -101,7 +100,6 @@ has "FP-kinds: a To Do RESUME with partial= and no brief= is a build on a new br
 has "FP-kinds: the partial= text is carried" "$l102" "partial=PR #55 merged, Remaining: edit c"
 has "FP-kinds: MERGED-NOT-CLOSED is a CLOSE line with the row's status" "$out" "CLOSE ACME-103 status=In Review"
 lacks "FP-kinds: and no candidate" "$out" "CAND ACME-103"
-has "FP-kinds: a DESIGN row is a design candidate" "$out" "CAND ACME-104 design design row=DESIGN"
 has "FP-kinds: a SERIES row is SKIP series" "$out" "SKIP ACME-105 series"
 lacks "FP-kinds: a series gives no candidate" "$out" "CAND ACME-105"
 check "FP-kinds: exit 0 for a readable pool" "0" "$RC"
@@ -337,17 +335,12 @@ case "$1 $2" in
 esac
 exit 64
 EOF
-cat > "$WORK/notcore-index.js" <<'EOF'
-const a = process.argv.slice(2);
-if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
-else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
-EOF
 chmod +x "$WORK/gh"
 printf '{"plan":{"buckets":[{"id":"open-track","title":"Open","waves":[["%s-31"]]},{"id":"held-track","title":"Held","hold":"operator","waves":[["%s-33"]]}]},"overlay":null}\n' "$KP" "$KP" > "$WORK/r2.json"
 rm -f "$REC"; mkrec "$REC" "$WORK/r2.json"
 realrd() {
     E NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$GR" NEXT_DISPATCH_MAIN_REF=main \
-        NEXT_DISPATCH_JIRA_CLI="$WORK/notcore-index.js" NEXT_DISPATCH_BODY_CACHE=off HIMMEL_CORE_CHECK_BATCH=off NEXT_DISPATCH_NOW=1796000000 \
+        NEXT_DISPATCH_BODY_CACHE=off NEXT_DISPATCH_NOW=1796000000 \
         TICKET_STATUS_STATE_DIR="$WORK/ts-none" HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger-none.jsonl" \
         python3 -I "$PY" --doc "$DOC" --workers-from "$FLEET" --slack 4 2>"$WORK/err"
 }

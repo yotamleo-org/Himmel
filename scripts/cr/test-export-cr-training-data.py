@@ -813,6 +813,10 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual(self.mod.batch_resolve_commits(self.repo, ["HEAD"]).get("HEAD"), head)
         with self.assertRaises(self.mod.ExportError):
             self.mod.batch_resolve_commits(os.path.join(self.root, "no-such-repo"), ["HEAD"])
+        short = subprocess.CompletedProcess([], 0, stdout=f"{head} commit\n", stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=short), \
+                self.assertRaisesRegex(self.mod.ExportError, "answered 1 of 2 names"):
+            self.mod.batch_resolve_commits(self.repo, ["HEAD", "main"])
 
 
     def _write_ledger(self, name, rows):

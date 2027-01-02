@@ -20,6 +20,7 @@ scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py
 scripts/eval/lib/eval_runs.py
 scripts/handover/code-review.sh
+scripts/handover/own-review.py
 scripts/handover/record-review.sh
 scripts/handover/cr-scores.sh
 scripts/handover/cr-tune.sh
@@ -66,6 +67,7 @@ scripts/unlanded-work.sh
 scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts
 scripts/observability/session-run-ledger.ts
+scripts/harnesses/antigravity-checks.sh
 scripts/codex/dispatch-codex-exec.sh
 scripts/codex/codex-arg-filter.sh
 scripts/codex/companion-liveness.sh

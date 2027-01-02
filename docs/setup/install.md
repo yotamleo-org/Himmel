@@ -36,7 +36,7 @@ Rules for the whole job:
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
-- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder, no t3 command and, on a Mac, no T3 Code app in the Applications folder), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
+- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. On a Mac where `command -v git` says /usr/bin/git, run `xcode-select -p` before the first git command: if it fails, run no git and tell me to run `xcode-select --install` in my own terminal, which installs git and python3. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder, no t3 command and, on a Mac, no T3 Code app in the Applications folder), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
 
 1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
@@ -205,8 +205,9 @@ each agent has in this project:
 |---|---|---|
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
+| Antigravity | The same checks, except the one before a merge | Nothing |
 | Grok Build | Nothing of its own. In T3 Code threads with full access it runs the checks of Claude Code: an edit on your main branch is refused, but reading a secrets file and merging are not | Nothing to approve; the git hooks still check your commits |
-| Antigravity, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
+| Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
 One thing is set up for Claude Code only: harmless commands run without a
 question to you.
@@ -586,9 +587,10 @@ Only an install for every project on a computer can wire a guard twice. See
 
 A fresh install and `himmel-update` do not wire himmel's safety hooks into a bare Antigravity (`~/.gemini/config/hooks.json`
 or the bare T3 `antigravity` provider home). Only the homes of himmel's own T3 instances (`antigravity_chief`,
-`antigravity_worker` and the others himmel registers) carry the hooks. A luna or medical vault and an adopted repo have
+`antigravity_worker` and the others himmel registers) carry the hooks. A luna or medical vault has
 no Antigravity hooks unless you ran `--enable-global` or work in one of those himmel instances; a medical vault needs one
-of the two before Antigravity opens it. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
+of the two before Antigravity opens it. A project into which you installed Himmel carries its own checks in
+`.agents/hooks.json`, for that project only. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
 T3 account folder, until you opt out. To opt in for every Antigravity session on the
 machine, run `bash ~/himmel/scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
 `--disable-global`, which removes only himmel's entry and leaves your own hooks.

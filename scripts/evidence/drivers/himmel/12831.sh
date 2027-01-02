@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: An Astra critic on a spent Codex bank gets the funded OpenAI API lane, and is refused naming both banks without credit or without egress.
+# evidence: A default GPT critic on a spent Codex bank gets the funded OpenAI API lane, and is refused naming both banks without credit or without egress.
 # not-shown: A billed OpenAI call and macOS.
 # mutate: scripts/lanes/route.mjs::const fell = openaiApiFallback(
 set -u
@@ -11,7 +11,7 @@ cat >"$work/probe.mjs" <<'JS'
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-const work = process.argv[2];
+const [work, model] = process.argv.slice(2);
 const { collect, decide, loadTable } = await import(pathToFileURL(resolve('scripts/lanes/route.mjs')).href);
 const table = loadTable();
 const ask = { kind: 'critic-plan', provider: 'openai-codex' };
@@ -32,12 +32,14 @@ const run = (cap, cls) => {
 const funded = run('5.000000', 'himmel-code');
 const empty = run('0.000000', 'himmel-code');
 const denied = run('5.000000', 'handover-state');
-const holds = funded.lane === 'openai-api' && funded.model === 'gpt-6.3-astra'
+const holds = funded.lane === 'openai-api' && funded.model === model
   && empty.refusal === 'bank-spent' && /openai-codex/.test(empty.next) && /OpenAI API/.test(empty.next)
   && denied.refusal === 'bank-spent' && /egress/.test(denied.next);
 process.exit(holds ? 0 : 1);
 JS
-if HIMMEL_CONFIG_DIR="$work" HIMMEL_PROVIDER_HEALTH="$work/health" node "$work/probe.mjs" "$work"; then
+model=$(HIMMEL_CONFIG_DIR="$work" node scripts/lib/supported-models.cjs nearest --model gpt)
+[ -n "$model" ] || { echo "EVIDENCE-CLAIM fails: setup: the model list names no default GPT model"; exit 1; }
+if HIMMEL_CONFIG_DIR="$work" HIMMEL_PROVIDER_HEALTH="$work/health" node "$work/probe.mjs" "$work" "$model"; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi

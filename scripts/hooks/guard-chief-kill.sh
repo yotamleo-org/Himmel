@@ -57,7 +57,7 @@ $ROUTES"
 IFS= read -r -d '' input || true # swallow-ok: read -d "" returns 1 at EOF by design
 [ -n "$input" ] || emit_deny "guard-chief-kill: DENIED - the hook payload is empty.
 $ROUTES"
-if ! result=$(printf '%s' "$input" | jq -r '(.tool_name // ""), (.tool_input.command // "")' 2>/dev/null); then # swallow-ok: a parse failure denies below
+if ! result=$(printf '%s' "$input" | jq -r '(.tool_name // ""), (.tool_input.command // "")' 2>/dev/null); then
     emit_deny "guard-chief-kill: DENIED - the hook payload could not be parsed as JSON.
 $ROUTES"
 fi

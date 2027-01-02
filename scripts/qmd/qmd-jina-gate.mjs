@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // qmd-jina-gate.mjs - refuse a remote qmd model for any index that holds a collection the egress matrix denies for that provider. Usage: node qmd-jina-gate.mjs [--resolve] <index.yml> [<index.sqlite>] | --provider <index.yml>. Exit 0 allowed (also when no role is remote), 3 refused (egress or maintenance), 2 usage/unreadable.
 // Every remote role (`openai:` URI off loopback; remote when EITHER the config or QMD_EMBED_MODEL, QMD_RERANK_MODEL, QMD_GENERATE_MODEL names one; base URL config-first via QMD_OPENAI_BASE_URL) x every collection must be allowed by the shared egress-matrix-eval.mjs for <corpus> x <provider> x <purpose> via qmd-collection-corpus.json; an unmapped collection is denied, and a PINNED provider accepts only its pinned model per role.
-// A collection is also refused when its path overlaps a PHI root (equal, inside or containing: the graphify fence lists phi-roots and egress-denylist under CLAUDE_GLM_CONFIG_DIR, a `.salus` marker at the path or an ancestor, every salus collection in the sibling index configs). `--provider` checks nothing: it prints the provider this gate resolves for the base URL (openrouter, jina, local, openai-unconfigured, openai-unparseable, <host>-insecure-<scheme>, <host>-unrecognised) and exits 0, so a caller that sends a key reads the host the same way.
+// A collection is also refused when its path overlaps a PHI root (equal, inside or containing: the graphify fence lists phi-roots and egress-denylist under CLAUDE_GLM_CONFIG_DIR, a `.salus` marker at the path or an ancestor, every salus collection in the sibling index configs), and when it would index a folder below it that carries the name of a salus collection (its `ignore` list leaves the folder out; the public himmel tree is exempt). `--provider` checks nothing: it prints the provider this gate resolves for the base URL (openrouter, local, openai-unconfigured, openai-unparseable, <host>-insecure-<scheme>, <host>-unrecognised) and exits 0, so a caller that sends a key reads the host the same way.
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,6 +11,7 @@ import { salusModelRefusals } from "../lib/salus-model-blocklist.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const evalCli = join(here, "..", "guardrails", "egress-matrix-eval.mjs");
+const collectionFilesCli = join(here, "..", "lib", "qmd-collection-files.py");
 const PINNED = { openrouter: { embed: "openai:qwen/qwen3-embedding-8b", rerank: "openai:cohere/rerank-4-fast", generate: "openai:google/gemini-2.5-flash-lite" } };
 const PURPOSE = { embed: "embedding", rerank: "rerank", generate: "query-expansion" };
 const ENV_ROLE = { embed: "QMD_EMBED_MODEL", rerank: "QMD_RERANK_MODEL", generate: "QMD_GENERATE_MODEL" };
@@ -84,6 +85,28 @@ function hasMarkerBelow(dir, depth = 6) {
   if (ents.some((e) => e.name === ".salus")) return true;
   return ents.some((e) => e.isDirectory() && !SKIP_DIRS.has(e.name) && hasMarkerBelow(join(dir, e.name), depth - 1));
 }
+const UNINDEXED_DIRS = new Set(["node_modules", ".git", ".cache", "vendor", "dist", "build"]);
+function namedFolders(root, names) {
+  const found = [];
+  const walk = (rel, top) => {
+    let ents;
+    try { ents = readdirSync(join(root, rel), { withFileTypes: true }); } catch (e) { if (e?.code === "ENOENT") return; throw e; }
+    if (top) top.probes.push(`${rel}/new-note.md`, `${rel}/new-folder/new-note.md`);
+    for (const e of ents) {
+      const sub = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (e.name.startsWith(".") || UNINDEXED_DIRS.has(e.name)) continue;
+        let inside = top;
+        if (!inside && names.has(lc(e.name))) found.push(inside = { rel: sub, probes: [] });
+        walk(sub, inside);
+      } else if (top && e.isFile() && !e.name.startsWith(".")) top.probes.push(sub);
+    }
+  };
+  walk("", null);
+  return found;
+}
+const wouldIndex = (col, paths) =>
+  execFileSync("python3", ["-I", collectionFilesCli, "--config", cfgPath, col, "--deleted", ...paths], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) !== "";
 const under = (a, b) => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
 const overlaps = (a, b) => under(a, b) || under(b, a);
 
@@ -187,7 +210,6 @@ function providerOf() {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (["localhost", "127.0.0.1", "::1"].includes(host)) return null;
   if (url.protocol !== "https:") return `${host}-insecure-${url.protocol.replace(":", "")}`;
-  if (host === "jina.ai" || host.endsWith(".jina.ai")) return "jina";
   if (host === "openrouter.ai") return "openrouter";
   return `${host}-unrecognised`;
 }
@@ -217,13 +239,12 @@ for (const [role, purpose] of Object.entries(PURPOSE)) {
     continue;
   }
   if (provider.endsWith("-unrecognised")) {
-    refusals.push(`${role} endpoint ${shownBase} is not a recognised provider (jina, openrouter)`);
+    refusals.push(`${role} endpoint ${shownBase} is not a recognised provider (openrouter)`);
     continue;
   }
   if (urlHasUserinfo && !refusals.some((r) => r.startsWith("the base URL carries")))
     refusals.push("the base URL carries credentials (userinfo): the provider key belongs only in the qmd service's environment (QMD_OPENAI_API_KEY)");
   if (process.env.QMD_GATE_REQUIRE_KEY === "1" && !process.env.QMD_OPENAI_API_KEY
-      && !(provider === "jina" && (process.env.JINA_API_KEY || process.env.JINA_API))
       && !refusals.some((r) => r.includes("no provider key")))
     refusals.push("a remote model is configured but no provider key is in this process environment (QMD_OPENAI_API_KEY): the service would send content unauthenticated");
   if (PINNED[provider]) {
@@ -306,6 +327,7 @@ if (remoteRoles > 0) {
   }
   const rootForms = roots.flatMap(forms);
   const own = collectionPaths(text);
+  const salusNames = new Set(Object.keys(map).filter((c) => map[c].includes("salus")).map(lc));
   for (const col of collections) {
     if (cfgCollections.includes(col) || (map[col] ?? []).includes("salus")) continue;
     pathRefusals.push(`collection "${col}" exists only in the index database: it has no configured path to check against the PHI roots`);
@@ -324,6 +346,11 @@ if (remoteRoles > 0) {
     if (marked) pathRefusals.push(`collection "${col}" path ${p} is inside a .salus vault`);
     else if (hasMarkerBelow(real)) pathRefusals.push(`collection "${col}" path ${p} contains a .salus vault`);
     else if (forms(p).some((a) => rootForms.some((b) => overlaps(a, b)))) pathRefusals.push(`collection "${col}" path ${p} overlaps a PHI root (salus)`);
+    if ((map[col] ?? []).every((c) => c === "himmel-code")) continue;
+    try {
+      for (const { rel, probes } of namedFolders(real, salusNames))
+        if (wouldIndex(col, probes)) pathRefusals.push(`collection "${col}" would index the private folder ${rel}: add "${rel}/**" to the ignore list of this collection in ${cfgPath}, then run scripts/luna/qmd-reindex.sh`);
+    } catch { pathRefusals.push(`collection "${col}" path ${p} cannot be checked for private folders`); }
   }
 }
 refusals.push(...pathRefusals);
