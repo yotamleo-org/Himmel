@@ -550,10 +550,10 @@ REAL_JQ="$(command -v jq)"
 export REAL_JQ
 cat > "$T/bin/jq" <<'STUB'
 #!/usr/bin/env bash
-if [ "${2:-}" = 'keys[]' ]; then
+case "$*" in *'map($root + "/" + . + "/SKILL.md")'*)
     echo 'fixture cannot list owners' >&2
-    exit 7
-fi
+    exit 7 ;;
+esac
 exec "$REAL_JQ" "$@"
 STUB
 chmod +x "$T/bin/jq"
