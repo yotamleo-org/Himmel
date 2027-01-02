@@ -848,7 +848,14 @@ git -C "$t/repo" branch feat/landed-earlier HEAD~1
 git -C "$t/repo" checkout -q main
 make_gh_stub "$t/stub" "feat/landed:MERGED:301:$landed"
 mkdir -p "$t/bin" "$t/home"
-printf '#!/bin/sh\necho "$*" >> "%s"\n[ "$1" != diff-tree ] || { tee -a "%s" | "%s" "$@"; exit; }\nexec "%s" "$@"\n' "$t/git.log" "$t/git.log" "$(command -v git)" "$(command -v git)" > "$t/bin/git"; chmod +x "$t/bin/git"
+real="$(command -v git)"
+cat > "$t/bin/git" <<STUB
+#!/bin/sh
+echo "\$*" >> "$t/git.log"
+[ "\$1" != diff-tree ] || { tee -a "$t/git.log" | "$real" "\$@"; exit; }
+exec "$real" "\$@"
+STUB
+chmod +x "$t/bin/git"
 plain() { (cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
 again() { : > "$t/git.log"; : > "$t/stub/calls.log"; : > "$t/stub/args.log"; (cd "$t/repo" && HOME="$t/home" PATH="$t/bin:$PATH" UNLANDED_REMEMBER=1 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
 compared() {

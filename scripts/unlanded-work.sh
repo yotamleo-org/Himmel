@@ -123,7 +123,7 @@ fi
 STORE_MARK="$(cksum < "${BASH_SOURCE[0]}" | tr ' ' -)"
 
 reverse_applies() {
-    printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check -R - >/dev/null 2>&1
+    GIT_INDEX_FILE="$idx" git apply --cached --check -R - < "$1" >/dev/null 2>&1
 }
 content_on_main() {
     local merged
@@ -131,7 +131,7 @@ content_on_main() {
     [ -n "$merged" ] && [ "$merged" = "$(git rev-parse "$BASE^{tree}" 2>/dev/null)" ]
 }
 forward_applies() {
-    printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check - >/dev/null 2>&1
+    GIT_INDEX_FILE="$idx" git apply --cached --check - < "$1" >/dev/null 2>&1
 }
 
 patch_id_search() {
@@ -152,10 +152,9 @@ patch_id_search() {
 }
 
 patch_id_landed() {
-    local branch="$1" match_sha="" seen="" old_match=""
+    local branch="$1" match_sha=""
     PATCH_ID_EVIDENCE=""
     [ -n "$mb" ] || return 1
-    read -r seen old_match < <(awk -F"$US" -v b="$branch" -v id="$id" 'id != "" && $2 == b && $3 == id { print $4, $5 }' "$work_dir/seen")
     if [ -n "$seen" ] && [ "$whole" = 0 ]; then
         match_sha="$old_match"
     elif patch_id_search "$branch"; then
@@ -502,11 +501,12 @@ keep_verdicts() {
 }
 
 work_list() {
-    awk -F"$US" -v OFS="$US" -v facts="$facts" -v forge="$work_dir/forge" -v verdicts="$work_dir/verdicts" -v again="$work_dir/again" -v trees="$work_dir/worktrees" '
+    awk -F"$US" -v OFS="$US" -v facts="$facts" -v forge="$work_dir/forge" -v verdicts="$work_dir/verdicts" -v again="$work_dir/again" -v seen="$work_dir/seen" -v trees="$work_dir/worktrees" '
         BEGIN {
             while ((getline < facts) > 0) { tip[$1] = $2; ct[$1] = $3; split($4, c, " "); ahead[$1] = c[1] }
             while ((getline < verdicts) > 0) verdict[$2 FS $3] = $4 FS $5
             while ((getline < again) > 0) known[$2 FS $3] = $4 FS $5
+            while ((getline < seen) > 0) searched[$2 FS $3] = $4 FS $5
             while ((getline < trees) > 0) if (!($1 in tree)) tree[$1] = $2
             while ((getline l < forge) > 0) { split(l, f, "\t"); pr[f[1]] = f[2] FS f[3] "\t" f[4] }
         }
@@ -515,7 +515,7 @@ work_list() {
             if (match(tolower($0), /(himmel|luna|salus)-[0-9]+/)) key = toupper(substr($0, RSTART, RLENGTH))
             split(pr[$0], f, FS)
             id = $0 FS tip[$0] ":" ahead[$0]
-            print ++n, $0, tip[$0], ct[$0], ahead[$0], key, (f[1] == tip[$0] || f[2] ~ /^OPEN/ ? f[2] : ""), tree[$0], (id in verdict ? verdict[id] : FS), (id in known ? known[id] : FS)
+            print ++n, $0, tip[$0], ct[$0], ahead[$0], key, (f[1] == tip[$0] || f[2] ~ /^OPEN/ ? f[2] : ""), tree[$0], (id in verdict ? verdict[id] : FS), (id in known ? known[id] : FS), (id in searched ? searched[id] : FS)
         }' <<< "$branches"
 }
 
@@ -542,15 +542,31 @@ fi
 known_deltas() {
     awk -F"$US" -v shard="$shard" -v shards="$SHARDS" '$1 % shards == shard && $9 == "" && $11 != "" && $7 !~ /^(OPEN|MERGED|TIPMERGED)/ { print $3, $11 }' "$work_dir/work" > "$work_dir/pairs.$shard"
     [ -s "$work_dir/pairs.$shard" ] || return 1
-    git diff-tree --stdin -r -p -M --binary < "$work_dir/pairs.$shard" 2>/dev/null | LC_ALL=C awk -v out="$work_dir/delta.$shard." '
-        length($0) == 40 && /^[0-9a-f]+$/ { if (file != "") close(file); file = out $0; printf "" > file; next }
-        { print > file }'
+    git diff-tree --stdin -r --raw -p -M --binary < "$work_dir/pairs.$shard" 2>/dev/null | LC_ALL=C awk -v out="$work_dir/delta.$shard." '
+        length($0) == 40 && /^[0-9a-f]+$/ { if (file != "") { close(file); close(file ".names") } file = out $0; printf "" > file; body = 0; next }
+        /^diff --git / { body = 1 }
+        body { print > file; next }
+        /^:/ { sub(/.*\t/, ""); print > (file ".names") }' || return 1
+    awk -F"$US" -v shard="$shard" -v shards="$SHARDS" -v keys="$work_dir/keys" -v files="$work_dir/key-files" -v names="$work_dir/delta.$shard." -v out="$work_dir/key." '
+        BEGIN {
+            while ((getline l < keys) > 0) { split(l, a, "\t"); sha[a[1]] = a[2] }
+            while ((getline l < files) > 0) has[l]
+        }
+        $1 % shards == shard && $9 == "" && $11 != "" && ($6 in sha) {
+            print sha[$6] > (out $1); close(out $1)
+            list = names $3 ".names"
+            while ((getline l < list) > 0) if (!(($6 "\t" l) in has)) print $1 "\t" l
+            close(list)
+        }' "$work_dir/work" | sort -t "$(printf '\t')" -k1,1n -k2 | awk -F'\t' -v out="$work_dir/missing." '
+        $1 != seq { if (seq != "") { print list > (out seq); close(out seq) } seq = $1; list = $2; n = 1; next }
+        n < 3 { list = list "," $2; n++ }
+        END { if (seq != "") print list > (out seq) }'
 }
 
 scan_shard() {
 local shard="$1" deltas=0 id mb whole
 ! known_deltas || deltas=1
-while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_class old_evidence known_mb whole; do
+while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_class old_evidence known_mb whole seen old_match; do
     [ "$((seq % SHARDS))" = "$shard" ] || continue
     if over_budget; then : > "$work_dir/partial"; break; fi
     printf '.\n' >> "$work_dir/looked.$shard"
@@ -591,21 +607,27 @@ while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_clas
     fi
 
     if [ -z "$class" ]; then
-        key_sha=""
-        [ -z "$key" ] || key_sha="$(awk -F'\t' -v k="$key" '$1 == k { print $2; exit }' "$work_dir/keys")"
+        key_sha=""; missing_files=""; delta="$work_dir/delta.$shard.$tip"
         mb="$known_mb"; whole="${whole:-0}"
+        if [ "$deltas" = 0 ]; then known_mb=""; fi
+        if [ -n "$known_mb" ]; then
+            [ ! -f "$work_dir/key.$seq" ] || IFS= read -r key_sha < "$work_dir/key.$seq"
+            [ ! -f "$work_dir/missing.$seq" ] || IFS= read -r missing_files < "$work_dir/missing.$seq"
+        elif [ -n "$key" ]; then
+            key_sha="$(awk -F'\t' -v k="$key" '$1 == k { print $2; exit }' "$work_dir/keys")"
+        fi
         [ -n "$mb" ] || mb="$(git merge-base "$BASE" "$branch" 2>/dev/null)" || mb=""
-        if [ -n "$known_mb" ] && [ "$deltas" = 1 ]; then
-            delta="$(cat "$work_dir/delta.$shard.$tip" 2>/dev/null)"
-        else
-            delta="$(git diff --binary "${BASE}...${branch}" 2>"$err_file.$shard")" || delta_rc=$?
+        if [ -z "$known_mb" ]; then
+            git diff --binary "${BASE}...${branch}" > "$delta" 2>"$err_file.$shard" || delta_rc=$?
+        elif [ ! -f "$delta" ]; then
+            : > "$delta"
         fi
         if [ "$delta_rc" -ne 0 ]; then
             class="UNLANDED-LIVE"
             cause="$(diff_failure_cause "$branch" "$delta_rc")"
             evidence="$cause; could not compute a delta"
             printf 'SWEEP-ERROR %s %s\n' "$branch" "$cause" >> "$health_file.$shard"
-        elif { [ -z "$delta" ] || reverse_applies "$delta"; } && content_on_main "$tip"; then
+        elif { [ ! -s "$delta" ] || reverse_applies "$delta"; } && content_on_main "$tip"; then
             class="LANDED-ELSEWHERE"
             evidence="content already on main"
         elif forward_applies "$delta"; then
@@ -616,7 +638,7 @@ while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_clas
             [ "$age_hours" -gt "$AGE_THRESHOLD" ] && aged=1
         else
             if [ -n "$key_sha" ]; then
-                missing_files="$(comm -23 \
+                [ -n "$known_mb" ] || missing_files="$(comm -23 \
                     <(git diff --name-only "${BASE}...${branch}" 2>/dev/null | sort -u) \
                     <(awk -F'\t' -v k="$key" '$1 == k { print $2 }' "$work_dir/key-files" | sort -u) \
                     | head -3 | paste -sd, -)"
@@ -635,7 +657,11 @@ while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_clas
             if patch_id_landed "$branch"; then class="STALE"; aged=0; evidence="$PATCH_ID_EVIDENCE"; fi
         fi
         names=""
-        if [ -n "$id" ] && [ "$delta_rc" -eq 0 ] && { [ -n "$known_mb" ] || names="$(git diff --no-renames --name-only "${BASE}...${branch}" 2>/dev/null)"; }; then
+        [ "$delta_rc" -eq 0 ] || id=""
+        if [ -n "$id" ] && [ -z "$known_mb" ]; then
+            names="$(git diff --no-renames --name-only "${BASE}...${branch}" 2>/dev/null)" || id=""
+        fi
+        if [ -n "$id" ]; then
             [ -z "$names" ] || awk -v OFS="$US" -v b="$branch" -v id="$id" '{ print "F", b, id, $0 }' <<< "$names" >> "$work_dir/new-files.$shard"
             printf '%s\n' "V$US$branch$US$id$US$class$US$evidence$US$key$US$mb$US$whole" >> "$work_dir/new-verdicts.$shard"
         fi
@@ -669,8 +695,8 @@ lost_scan() {
             k="$(git rev-list --count "$tip" "^$oid" "^$BASE" 2>/dev/null)" || k=""
             case "$k" in ''|*[!0-9]*) unknown_n="$n"; continue ;; esac
             if [ "$k" -eq 0 ]; then healthy=1; printf '%s\n' "$tip" >> "$work_dir/sound-tips.$shard"; break; fi
-            d="$(git diff --binary "$oid" "$tip" 2>/dev/null)" || d="x"
-            if [ -z "$d" ] || { [ "$d" != "x" ] && reverse_applies "$d"; }; then healthy=1; break; fi
+            d="$work_dir/lost-delta.$shard"
+            if git diff --binary "$oid" "$tip" > "$d" 2>/dev/null && { [ ! -s "$d" ] || reverse_applies "$d"; }; then healthy=1; break; fi
             if [ -z "$best_k" ] || [ "$k" -lt "$best_k" ]; then best_k="$k"; best_n="$n"; fi
         else
             unknown_n="$n"
