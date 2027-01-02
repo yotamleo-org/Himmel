@@ -242,7 +242,6 @@ absent 'Handing over step 4 does not say the successor always hands over a fresh
 absent 'Handing over step 4 does not tell a successor to add a token to a native line by hand' "$step4" 'by hand to a native'
 contains 'Handing over step 4: native and claudex workers are not rotated on a succession' "$(flat "$step4")" 'native and claudex workers are not rotated'
 contains 'Handing over step 4: a worker missing from Live state prints NOT-IN-LIVE-STATE' "$(flat "$step4")" "worker, \`NOT-IN-LIVE-STATE\` for one not in it: relay each **yourself**."
-contains 'Handing over step 4: the run itself sends a claudex worker its inbox relay' "$(flat "$step4")" 'claudex worker gets an inbox relay from the run itself'
 
 absent 'running-a-chief Handing over does not say the successor always hands over a fresh token' "$running" "$stale_rotate"
 contains 'running-a-chief Handing over: a relay with no fresh token is complete' "$(flat "$running")" 'a relay with none is complete'
@@ -334,7 +333,7 @@ contains 'waiter section: the succession wake is informational' "$waiter_doc" 'i
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'waiter section: the relay-on-live wake carries the RELAYED line' "$(flat "$waiter_doc")" '`RELAYED <n> of <m>`'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: FAILED-INBOX and UNRESOLVED are relayed by hand too' "$(flat "$step4")" '`FAILED-INBOX` and `UNRESOLVED` too'
+contains 'Handing over step 4: UNRESOLVED and UNRESOLVED-LANE are relayed by hand too' "$(flat "$step4")" '`UNRESOLVED` and `UNRESOLVED-LANE` (a claudex worker) too'
 before 'Handing over: the last relay precedes the wrap' "$(flat "$handing")" 'your last relay' 'Wrap at once'
 succ_start="$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")"
 contains 'successor-start: n below m alone names no worker' "$succ_start" 'n below m names nobody'
@@ -345,11 +344,10 @@ contains 'Handing over step 4: the RELAYED message names each worker still unrel
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'Handing over step 4: on relay-failed each undelivered worker gets a hand relay' "$(flat "$step4")" 'on `relay-failed`, any undelivered'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'waiter section: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$waiter_doc")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line'
+contains 'waiter section: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$waiter_doc")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line'
+contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'running-a-chief Handing over: a FAILED-INBOX line needs a hand relay' "$(flat "$running")" 'So does a `FAILED-INBOX` line'
 contains 'running-a-chief Handing over: the successor relays a worker RELAYED names as not relayed' "$(flat "$running")" 'the successor sends a worker you named as not relayed the token-chain form itself'
 contains 'running-a-chief Handing over: the outgoing chief waits for no LIVE' "$(flat "$running")" 'You wait for no LIVE'
 
