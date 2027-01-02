@@ -39,6 +39,22 @@ type reading struct {
 	code    string // the sum of its code, once asked for
 	closure *Closure
 	looked  map[string]bool // what the scan found to be a file, and what not
+	starts  *startedFiles
+}
+
+// startedFiles is what a file starts, with what was found to be a file then.
+type startedFiles struct {
+	helpers []string
+	looked  map[string]bool
+}
+
+func asBefore(looked map[string]bool) bool {
+	for path, was := range looked {
+		if isFile(path) != was {
+			return false
+		}
+	}
+	return true
 }
 
 // settled is the age from which a later edit surely has another change time.
@@ -68,14 +84,8 @@ func (s *SessionRecord) open(path string) (*reading, error) {
 }
 
 func (r *reading) sources(root string) Closure {
-	if r.closure != nil {
-		same := true
-		for path, was := range r.looked {
-			same = same && isFile(path) == was
-		}
-		if same {
-			return *r.closure
-		}
+	if r.closure != nil && asBefore(r.looked) {
+		return *r.closure
 	}
 	r.looked = map[string]bool{}
 	cl := sourcedClosure(r.body, r.Path, root, func(path string) bool {
@@ -84,6 +94,17 @@ func (r *reading) sources(root string) Closure {
 	})
 	r.closure = &cl
 	return cl
+}
+
+func (r *reading) helpers(root string, pins map[string]string) []string {
+	if r.starts == nil || !asBefore(r.starts.looked) {
+		looked := map[string]bool{}
+		r.starts = &startedFiles{looked: looked, helpers: siblingHelpers(r.body, r.Path, root, pins, func(path string) bool {
+			looked[path] = isFile(path)
+			return looked[path]
+		})}
+	}
+	return r.starts.helpers
 }
 
 func OpenSessionRecord(dir, project, session string) (*SessionRecord, error) {
@@ -254,7 +275,7 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 				queue = append(queue, found)
 			}
 		}
-		started = append(started, siblingHelpers(from.body, from.Path, root, s.pins)...)
+		started = append(started, from.helpers(root, s.pins)...)
 	}
 	for len(started) > 0 {
 		found, err := add(started[0])
@@ -262,9 +283,12 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 			return nil, err
 		}
 		started = started[1:]
-		if found != nil && filepath.Ext(found.Path) == ".sh" {
+		if found == nil {
+			continue
+		}
+		if ext := filepath.Ext(found.Path); ext == ".sh" || ext == "" {
 			started = append(started, found.sources(root).Libs...)
-			started = append(started, siblingHelpers(found.body, found.Path, root, s.pins)...)
+			started = append(started, found.helpers(root, s.pins)...)
 		}
 	}
 	data, err := s.guardData()
