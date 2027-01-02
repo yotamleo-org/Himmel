@@ -46,6 +46,7 @@ PLAIN = re.compile(r"""^["']?([\w.@-]+(?:/[\w.@-]+)+)["']?(?:\s|;|$)""")
 BEHIND = re.compile(r'\$\{?([A-Za-z_]\w*)\}?"?((?:"?/"?[\w.@*?-]+)+)')
 WRITTEN_OUT = re.compile(r"(?<![\w./@-])[\w.@-]+(?:/[\w.@-]+)+")
 FILE_NAME = re.compile(r"[\w.@-]+")
+FIRST_WORD = re.compile(r'(?:"[^"]*"|[^\s"])*')
 SCRATCH = re.compile(r"mktemp|tmp_mkdir|tmpdir")
 VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)")
 COPIES = re.compile(r"(^|[\s;&|{(])cp\s")
@@ -162,7 +163,7 @@ def assignments(path):
         elif plain and (plain.group(1) in folders or plain.group(1) in blobs):
             yield name, None, None, plain.group(1)
         elif unclear:
-            yield name, value, None, None
+            yield name, value if "$(" in value.split(" ")[0] else FIRST_WORD.match(value).group(), None, None
 
 
 assigned = {}
@@ -171,11 +172,11 @@ assigned = {}
 def variables(path):
     """The paths in the repository that each variable of a script holds, and the variables built from them in a way not followed."""
     known, lost = defaultdict(set), set()
-    for part in sorted(closure([path], loads, beside) - {path}) + [path]:
+    for part in 2 * (sorted(closure([path], loads, beside) - {path}) + [path]):  # a loaded file may use what the script set, and the other way round
         if part not in assigned:
             assigned[part] = list(assignments(part)) if part in text else []
         for name, source, below, rest in assigned[part]:
-            if rest is not None and source in lost:
+            if rest is not None and source in lost and not known.get(source):
                 lost.add(name)
             elif rest is not None:
                 for start in list(known.get(source, ())) if source else [""]:
@@ -225,7 +226,7 @@ for path, content in text.items():
         places |= {folder + "/" + name for name in names_in[folder].intersection(words)}
     reads[path] |= {p for p in places if p != path and (p in blobs or p in changed)}
     for name, rest in sorted(behind) if unclear and TEST.search(path) else ():
-        end = ends[rest[1:]] if "." in rest and rest.split("/")[1] not in folders else ()
+        end = ends[rest[1:]] if rest.split("/")[1] not in folders else ()
         if name in lost and len(end) == 1 and not ASIDE.search(min(end)) and min(end) not in reads[path] and min(end) not in content:
             doubts.append((path, "$" + name + rest, min(end)))
 if unclear:

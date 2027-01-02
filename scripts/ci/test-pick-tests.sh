@@ -318,7 +318,7 @@ ROWS
 
 reads="$fx/reads"
 mkdir -p "$reads/docs/pages" "$reads/docs/groups" "$reads/docs/outer" "$reads/docs/many" "$reads/scripts/lib" "$reads/scripts/t"
-for f in docs/one.md docs/two.md docs/three.md docs/pages/a.txt docs/pages/b.txt docs/groups/c.txt docs/outer/d.txt top.cfg docs/rooted.md scripts/lib/tool.py scripts/lib/other.py scripts/lib/inside.py; do : > "$reads/$f"; done
+for f in docs/one.md docs/two.md docs/three.md docs/pages/a.txt docs/pages/b.txt docs/groups/c.txt docs/outer/d.txt top.cfg docs/rooted.md docs/handed.md docs/Plainfile scripts/lib/tool.py scripts/lib/other.py scripts/lib/inside.py; do : > "$reads/$f"; done
 for i in $(seq 31); do : > "$reads/docs/many/$i.txt"; done
 cat > "$reads/scripts/lib/where.sh" << 'TEXT'
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -336,6 +336,14 @@ TEXT
 cat > "$reads/scripts/t/test-loaded.sh" << 'TEXT'
 . "$(dirname "$0")/../lib/where.sh"
 python3 "$LIB_DIR/tool.py"
+TEXT
+cat > "$reads/scripts/lib/pages.sh" << 'TEXT'
+PAGES="$START/../../docs"
+TEXT
+cat > "$reads/scripts/t/test-handed-over.sh" << 'TEXT'
+START="$(cd "$(dirname "$0")" && pwd)"
+. "$START/../lib/pages.sh"
+cat "$PAGES/handed.md"
 TEXT
 cat > "$reads/scripts/t/test-beside.sh" << 'TEXT'
 TOOL="$(cd "$(dirname "$0")/.." && pwd)/lib/where.sh"
@@ -371,6 +379,7 @@ docs/groups/c.txt test-list.sh
 docs/outer/d.txt test-list.sh
 top.cfg test-list.sh
 docs/rooted.md test-rooted.sh
+docs/handed.md test-handed-over.sh
 docs/many/7.txt
 scripts/lib/tool.py test-loaded.sh
 scripts/lib/other.py test-beside.sh
@@ -382,10 +391,10 @@ cat > "$reads/scripts/t/test-odd.sh" << 'TEXT'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 odd=$(sed 's,/t$,,' <<< "$HERE")
 further="$odd/lib"
-cat "$odd/pages/a.txt" "$further/pages/b.txt" "$odd/two.md"
+cat "$odd/pages/a.txt" "$further/pages/b.txt" "$odd/two.md" "$odd/Plainfile"
 TEXT
 git -C "$reads" add -A
-want=$(printf 'scripts/t/test-odd.sh\t%s\tdocs/%s\n' "\$further/pages/b.txt" pages/b.txt "\$odd/pages/a.txt" pages/a.txt "\$odd/two.md" two.md)
+want=$(printf 'scripts/t/test-odd.sh\t%s\tdocs/%s\n' "\$further/pages/b.txt" pages/b.txt "\$odd/Plainfile" Plainfile "\$odd/pages/a.txt" pages/a.txt "\$odd/two.md" two.md)
 if got=$(unclear "$reads") && [ "$got" = "$want" ]; then pass "a new test that reads a file in a way the picker cannot follow is reported"; else fail "a path that cannot be followed gave '$got'"; fi
 if got=$(unclear "$repo") && [ -z "$got" ]; then
     pass "no test reads a file in a way the picker cannot follow"
