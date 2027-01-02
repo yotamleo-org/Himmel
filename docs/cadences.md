@@ -114,7 +114,7 @@ under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
-(`hold-auto-release.sh`), looks for new red runs of main and new issues (`red-main.sh look`) and
+(`hold-auto-release.sh`), looks for new red runs of main, new issues and package updates (`red-main.sh look`) and
 runs the Codex reset alert, with no Claude session and no chief tick. A pull request
 merged since the last run is recorded, and the ticket in its title goes to Done with one
 line naming it. It stays open when the text has a line `completes-ticket: no` or
