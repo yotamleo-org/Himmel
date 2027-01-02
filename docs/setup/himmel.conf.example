@@ -71,6 +71,11 @@
 # CR_PUBLIC_REPO=owner/name
 # CLAUDE_END_SESSION_WIKI=0
 # SKILL_INDEX_DIR=~/.claude/skill-index
+# Commands of the quality gate. They belong to one project: set them in its .himmel/project.conf.
+# HIMMEL_GATE_SETUP=npm ci
+# HIMMEL_GATE_LINT=npm run lint
+# HIMMEL_GATE_TESTS=npm test
+# HIMMEL_GATE_CHANGE_TESTS=npx vitest related --run {files}
 
 # Plain settings that once rode along in .env
 # TELEGRAM_CHAT_ID=0
