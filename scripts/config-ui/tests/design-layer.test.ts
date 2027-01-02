@@ -85,7 +85,7 @@ test("app.css carries the mockups' full shared component set", () => {
   expect(read(join(PUBLIC, "theme.css")), ".dot").toMatch(rule(".dot"));
   expect(css).toMatch(/(^|\n)\.tab\{[^}]*font:[^;]*var\(--font-mono\)/);
   expect(css).toMatch(/\.tab\[aria-selected="true"\]\{[^}]*border-bottom-color:var\(--gc,var\(--accent\)\)/);
-  expect(css).toMatch(/(^|\n)main\{[^}]*padding:var\(--s4\) var\(--s4\) var\(--s5\)/);
+  expect(css).toMatch(/(^|\n)main\{[^}]*padding:var\(--s4\) var\(--g\) var\(--s5\)/);
 });
 
 test("the page header is one shared render helper, not a page-local copy", async () => {
