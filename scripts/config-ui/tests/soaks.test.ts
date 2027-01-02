@@ -163,7 +163,7 @@ test("Soaks & Rollouts is off the rail on both documents (spec 5.10 W4); its pag
   expect(PAGES.map((p: { id: string }) => p.id)).not.toContain("soaks");
   const all = { report: true, fleet: true, toolhealth: true, cost: true };
   for (const here of ["console", "agui"] as const)
-    expect(navLinks({ here, token: TOKEN, current: "soaks", layers: all }).map((l: { label: string }) => l.label)).not.toContain("Soaks & Rollouts");
+    expect(navLinks({ here, current: "soaks", layers: all }).map((l: { label: string }) => l.label)).not.toContain("Soaks & Rollouts");
   expect(readFileSync(join(import.meta.dir, "../public/app.js"), "utf8")).toContain('id: "soaks"');
 });
 

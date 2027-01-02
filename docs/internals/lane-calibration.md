@@ -137,6 +137,10 @@ built-in tool schemas and skill/agent listings — outside what a plugin or MCP
 lever can touch. Treat that residual as a separate, harder problem, not a
 follow-up to this lever.
 
+A profile with `mcpServers` also renders `syncClaudeAiSkills: false`: the skills that come with
+the Claude account (Word, PDF, widgets) stay out. Measured 2027-01-02 on `lane-review`: 15 skills
+and 966 first-turn tokens less; no profile had called one in 30 days.
+
 `telegram` is the profile the bridge (`scripts/telegram/poller.ts`)
 resolves for every cold `claude` spawn dispatched from a Telegram message,
 via `resolveProfileSettings`
@@ -1182,8 +1186,7 @@ excluding names containing `-chief` — chiefs are not workers) and refuses a
 new launch — token `SKIPPED-FLEET` — once the count is at or above
 `HIMMEL_FLEET_CAP` (`~/.himmel/config.json` `.policy`, else a legacy `.env`
 line, default **4**; the process env is ignored). Off switch: `FLEET_CAP_OK=1` in the
-*launching* shell only (a per-call prefix is refused by
-`block-chokepoint-env-prefix.sh`, `scripts/chokepoints.json`).
+*launching* shell only (`scripts/chokepoints.json`).
 
 `load_policy` reads the cap as gate policy: `~/.himmel/config.json`
 `.policy.HIMMEL_FLEET_CAP` first, then the PRIMARY checkout's legacy `.env`

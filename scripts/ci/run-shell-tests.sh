@@ -921,7 +921,11 @@ suite_lock_queue_leave() {
 
 _suite_lock_queue_ticket_dead() {
   local dir="$1" o_pid o_host o_started o_seen o_ts o_stale_after now_ns age=-1 dated=0 same_host=0 probe_rc=0
-  _suite_lock_wait_brand "$dir" || return 0
+  if ! _suite_lock_wait_brand "$dir"; then
+    _suite_lock_probe_pid "${dir##*/}" || probe_rc=$?
+    [ "$probe_rc" -eq 1 ] || [ ! -d "$dir" ] || [ -n "$(find "$dir" -maxdepth 0 -mmin +1)" ]
+    return
+  fi
   o_pid=$(_suite_lock_owner_field "$dir/owner" pid)
   case "$o_pid" in *[!0-9]*) o_pid='' ;; esac
   o_host=$(_suite_lock_owner_field "$dir/owner" host)
@@ -3656,7 +3660,7 @@ if [ "$list_only" -eq 0 ]; then
   sem_rank=5
   [ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
   unset SUITE_FINAL_CHECK
-  export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
+  export HIMMEL_SUITE_SLOT_DETAIL="worker=${REPO_ROOT##*/} range=${impacted_range:-all} suites=$slot_suite_count"
   sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
   if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
     suite_sem_acquire_ranked run-shell-tests "$sem_hint" "$sem_rank" || sem_rc=$?

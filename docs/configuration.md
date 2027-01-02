@@ -68,7 +68,7 @@ review works: [Review by a second model](guide/second-model-review.md).
 | Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next merge that Claude starts in your project | the merge is held until a recorded `/pr-check` has one answer from a model that is not Claude | remove the key | `scripts/lib/review-merge-gate.sh` |
 | Your own forks that a session may merge into with `gh pr merge`. The default is empty: merges into the project's own repository still work, and any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
 | Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
-| Run the tests of the touched piece on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans of the change run here first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. When a machine ends a run without a result, its raw output stays in `~/.himmel/state/offbox-lost/` (at most 20 runs). The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
+| Run the tests of the touched piece, and ShellCheck when `vm.places` names InstaBox, on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans and lints of the change run first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. When a machine ends a run without a result, its raw output stays in `~/.himmel/state/offbox-lost/` (at most 20 runs). The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
 | How long a run of the shell suites queues for a busy suite slot (default `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either ends the run without a result. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, and no suite inherits it). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh`; a spent wait for the machine lock prints `LOCK-WAIT EXPIRED` and exits 5 | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
 | How many sandboxed shell-suite runs hold a slot at once (default `4` with 20 or more CPUs and 24 GiB or more RAM available, else `3` with 20 or more CPUs and 16 GiB, else `2` with 12 or more CPUs and 12 GiB, else `1`; one run still runs at most 4 suites at once unless `SUITE_JOBS` says otherwise). With a pool above 1 a run of 5 suites or fewer takes one separate fast-lane slot; at 1 there is no fast lane. A pool above 1 needs a usable host suite lock: with no system `flock` (`/usr/bin/flock` or `/bin/flock`) `SUITE_SLOTS` is clamped to 1 with a warning, and with one that cannot be probed or no lock path the runner refuses | shell · `SUITE_SLOTS=<n>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh` |
 | Which lock file keeps a run-alone suite (`scripts/ci/parallel-deny.txt`) from overlapping any other suite on the host. Order: `SUITE_HOST_LOCK`, else the parent runner's path, else under a test fixture `$TMPDIR/himmel-shell-suite-host`, else `<account home>/himmel_tmp/locks/himmel-shell-suite-host` (from the account database, never `HOME`). The wait for this lock has no deadline: a run prints `WAITING: host suite lock` and waits until the holders release it. A nested runner that drops `HIMMEL_SUITE_HOST_LOCK_HELD` can wait on its own parent until the parent's suite timeout ends it, so give such a fixture its own `SUITE_HOST_LOCK`. `SUITE_LOCK=0` is the only opt-out (no machine lock, no host lock) and is unsafe for concurrent local runs. fast-local does not recheck a failing suite on a merge base whose runner predates this lock protocol (`base-runner-legacy`): merge main first | shell · `SUITE_HOST_LOCK=<path>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/himmel-tmp.sh`, `scripts/cr/impacted-suites.sh` |
@@ -95,7 +95,7 @@ The step vocabulary and the AFK step set: **Initiative & autonomy** in
 
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
-| Require a ticket ID in every commit subject (on by default) | machine · `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf` (older installs: the repo's `.env`), or a `TICKET_ID_REQUIRED=0 git commit …` prefix | next commit | a commit with no ticket reference is accepted | remove the line | `scripts/hooks/check-commit-msg.sh` |
+| Require a ticket ID in every commit subject (on once you chose a ticket system: `TRACKER`, `JIRA_PROJECT_KEY` or `TICKET_ID_PATTERN`) | machine · `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf` (older installs: the repo's `.env`), or a `TICKET_ID_REQUIRED=0 git commit …` prefix | next commit | a commit with no ticket reference is accepted | remove the line | `scripts/hooks/check-commit-msg.sh` |
 | Your own ticket ID shape | machine · `TICKET_ID_PATTERN=<extended regex>` in `~/.himmel/himmel.conf` (older installs: the repo's `.env`) | next commit | a subject without a match is refused, one with a match passes | remove the line (back to `<KEY>-<number>`, or `#<number>` with no `JIRA_PROJECT_KEY`) | `scripts/hooks/check-commit-msg.sh` |
 | Ticket tracker: `jira`, `local` or `none`. A `TRACKER` line in `~/.himmel/himmel.conf` applies to every repo and wins over this one | repo · `git config himmel.tracker <tracker>` | next command that asks the resolver | the `/himmel-doctor` project-mode row | `git config --unset himmel.tracker` (back to detection) | `scripts/lib/project-mode.sh` |
 | Allow edits on the default branch in a single-writer repo | checkout · a `.single-writer` file at the repo root (gitignored) | next edit | an edit on `main` proceeds | delete the file | `scripts/hooks/block-edit-on-main.sh` |
@@ -370,7 +370,7 @@ the local hooks; CI still runs the pull-request checks.
 | `shellcheck` | pre-commit | HARD | fix the script |
 | `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
 | `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
-| Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint-complexity`, `oxlint-hardening`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity`, `shell-lint`, and `ruff` read shrink-only baseline files under `scripts/lint/` |
+| Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity`, `shell-lint`, and `ruff` read shrink-only baseline files under `scripts/lint/` |
 | Generated catalog and invariant checks (`gen-commands-catalog.mjs`, `gen-secrets-doc.mjs`, `gen-tooling-catalog.sh`, `gen-profiles-catalog.sh`, `check-test-honesty.sh`) and affected test suites | PR CI | HARD | regenerate the page or fix the failing check |
 | Test-record check (`scripts/qa/qa-test-record.mjs`) | QA / release check | HARD when run | add or update the feature record for the test |
 
@@ -435,7 +435,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `rogue_codex_exec` | the refusal of a raw `codex exec`, where the Codex shim (`scripts/codex/codex-exec-shim.sh`) is on the `PATH` |
 | `worktree_ceiling` | the worktree ceiling |
 
-All of them default to OFF. Five more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`, `rogue_claude_schedule`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
+All of them default to OFF. Four more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
 
 The switches never touch the security fences: patient-data egress, the peer-taint gate, secret reads, merge approval, and the Codex shim's refusal of flags that widen the sandbox, config, profile, hooks or workspace. A session without the shim has no such refusal.
 
@@ -550,11 +550,29 @@ loop; run a long wait with `run_in_background`.
 
 ### config.json sections
 
+[Every setting of `himmelctl config`](config-settings.md) lists each one with its values and its default.
+
 `himmelctl config list` shows every setting with its value and where the value
-comes from; `config get`, `config set` and `config reset` work on one path. A
+comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path. A
 path marked protected is changed only from your own terminal: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.
+
+Every setting of `himmel.conf` is a path too, by its own name:
+`himmelctl config set CR_PROFILE paid`. A few also have a path in the table
+below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value stands:
+
+- `computer`: `~/.himmel/himmel.conf`, for everything on this computer.
+- `local`: `~/.himmel/himmel.conf.local`, for this computer only and never
+  shared. It wins over `computer`.
+- `project`: `.himmel/project.conf` of the project you are in, for everybody who
+  works on it. It wins over both, and only settings that belong to a project
+  allow it.
+
+Without `--layer` the value goes where your own value stands now, else to
+`computer`, and `config reset` clears it on this computer. `config list --json`
+names the places each setting allows, and marks with `operatorOnly` the ones an
+agent session cannot set. It cannot change the file of a project either.
 
 | Path | Protected | Owner | What it holds |
 |---|---|---|---|
@@ -587,6 +605,7 @@ not under an unprotected path below is protected.
 | `egress.openrouter_salus_blocked` | yes | `scripts/lib/salus-model-blocklist.mjs` | Model vendors or models that never see salus content through OpenRouter. |
 | `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Consents and repos the graphify egress fence reads. |
 | `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
+| `telegram.project` | yes | `scripts/telegram/routes.ts` | The one project your private chat with the bot reads, as a full path. The bot itself only reads, but the project's own Claude Code hooks run and its environment settings count, so pick only a project you trust; `config set` asks first. See [The bot knows your project](telegram-bridge.md#the-bot-knows-your-project). |
 | `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |
 | `models` | yes | `scripts/lib/supported-models.cjs` | Preferred model per family. |
 | `lane_grants` | yes | `scripts/lib/lane-grants.sh` | Capabilities granted to each lane. |
@@ -625,7 +644,7 @@ groups describe **how each key reaches code**, which is the #1 trap:
 
 | Group | How it reaches code | Examples |
 |---|---|---|
-| TOOL-LOADED | a himmel CLI reads `.env` directly (via `scripts/lib/load-dotenv.sh`) — no export needed | `JIRA_*`, `BITBUCKET_*` |
+| TOOL-LOADED | a himmel CLI reads `.env` directly (via `scripts/lib/load-dotenv.sh`) — no export needed | `JIRA_*`, `CONFLUENCE_*` |
 | PROCESS-ENV | scripts read the **live environment**; a value only in `.env` is invisible unless the key is one of the explicitly bridged exceptions listed in the file's header. The bridged behaviour keys (e.g. `HANDOVER_DIR`, `USER_SLUG`, `CR_PROFILE`, the `HIMMEL_INITIATIVE` family) now belong in `himmel.conf`, which the same loader reads before `.env` | `LUNA_VAULT_PATH`, `AFK_*` |
 | SESSION-ONLY | per-launch bypasses/opt-ins, inventoried in the file. For **Claude Code hook** bypasses, set in the shell that **launches** `claude` — a per-call prefix never reaches those hooks. The local pre-commit hooks in [§3.1](#31-git-and-pull-request-gates) run in your own shell (`git commit --no-verify` skips them for one commit) | `EDIT_ON_MAIN_OK`, `READ_SECRETS_OK` |
 | EXTERNAL-TOOLS | the key lives in the tool's *own* `.env` (Telegram bridge: `~/.claude/channels/telegram/.env`) — setting it in the repo `.env` does nothing | `TELEGRAM_BOT_TOKEN` (bridge copy) |
@@ -694,9 +713,8 @@ Each loader names its keys explicitly. The shared shell
 existing non-empty shell values still win. For a behaviour key it reads
 `himmel.conf.local` and `himmel.conf` before `.env`; gate-policy keys come
 through `load_policy`, from `config.json` `"policy"` first. Jira takes the
-first non-empty value (an exported empty string does not win); Bitbucket keeps
-nullish precedence (an exported empty string wins). Python credential readers
-keep live values and disable dotenv interpolation. These boundaries govern
+first non-empty value (an exported empty string does not
+win). Python credential readers keep live values and disable dotenv interpolation. These boundaries govern
 what a file adds, not credentials the launching shell already exported.
 
 **Bun limitation:** Bun can auto-load the working directory's `.env` before
@@ -708,7 +726,6 @@ sites are changed here.
 | Consumer | Keys loaded from its file |
 |---|---|
 | Jira / Confluence (`scripts/jira/src/client.ts`) | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`, `JIRA_SEVERITY_FIELD`, `JIRA_BOARD_ID`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN` |
-| Bitbucket (`scripts/bitbucket/src/env.ts`) | `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, `BITBUCKET_WORKSPACE`, `BITBUCKET_REPO_SLUG` |
 | DeepSeek launcher | `DEEPSEEK_API_KEY` |
 | OpenRouter launcher, `lanes/openrouter-cost.sh` | `OPENROUTER_API_KEY` |
 | CR policy readers | `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`, `HIMMEL_DOC_FRESHNESS` as required by each reader; `pr-check-env.sh` permits only those plus `CR_CLAUDE_AGENTS` |
@@ -732,7 +749,7 @@ sites are changed here.
 | Read-only `gh` calls (every read under `scripts/handover/` whose answer does not depend on the caller, as F0 in `test-gh-read.sh` fences it, plus check-ci and the review rounds; the dispatcher, ticket-status, `merge-rows-effective.py` and the chief waiter's CI and PR watch reads are among them) | `himmel_github_token_vm2` then `himmel_github_token_vm` (read-only tokens, loaded per call by `scripts/lib/gh-read.sh`; quota.tsv names them `read` and `read2`). GitHub counts per account: a token of another account than the main token's goes first, the one with more left in the read's bucket before the other; a token on the main token's account, or of an unknown account, comes after them. While the main token's own account is unknown, the read tokens are asked in turn, also by a scan. The account of each token is asked once and kept in `accounts.tsv` beside quota.tsv, under a fingerprint of the token. A REST-core read skips a token whose `core` row is under `GHQ_SCAN_FLOOR` with its reset still ahead, a GraphQL read one whose `graphql` row is at 0, and a refused read passes to the next token. Main is the last resort, and neither main nor a read token of its account is asked while main's own `core` row is under the floor: the read exits 75 with a `QUOTA-PAUSE github core token=main` line and calls nothing. With no read token configured a read still goes to main. Scans (the dispatcher, the tick scans, the chief waiter's PR watch) do not fall back to main on a rate-limited read token: they set `GH_READ_NO_MAIN_FALLBACK=1` per call (decision 783 Q4). Such a scan exits 75 with a `QUOTA-PAUSE` line and calls nothing when every token it may use is set aside, for GraphQL as for REST. A read marked `gh-main-ok:` (its answer depends on the caller's permissions) stays on the main token |
 | Google Health pull cadence | `GOOGLE_HEALTH_REFRESH_TOKEN` |
 | Chat-note enrichment provider selection | Only the selected provider's named key (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ZAI_API_KEY`, or `ANTHROPIC_API_KEY` for chat-note enrichment) |
-| Fetch-health probe lookup | `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, `FIRECRAWL_API_KEY`, `FIRECRAWL_BASE_URL`, `HIMMEL_FETCH_HEALTH_STATE`, `HIMMEL_FIRECRAWL_LEDGER`, `HIMMEL_IG_PROBE_CACHE`, `HIMMEL_IG_PROBE_TTL_S`, `IG_SCRAPLING_PYTHON`, `X_SCRAPLING_PYTHON`, `YT_SCRAPLING_PYTHON`, and the explicit `FETCH_HEALTH_REDDIT_URL`, `FETCH_HEALTH_FXTWITTER_URL`, `FETCH_HEALTH_INSTAGRAM_EMBED_URL`, `FETCH_HEALTH_INSTAGRAM_MEDIA_URL`, `FETCH_HEALTH_X_MEDIA_URL`, `FETCH_HEALTH_YOUTUBE_URL`, `FETCH_HEALTH_JINA_URL` overrides; file-derived config is not passed wholesale to children |
+| Fetch-health probe lookup | `FIRECRAWL_API_KEY`, `FIRECRAWL_BASE_URL`, `HIMMEL_FETCH_HEALTH_STATE`, `HIMMEL_FIRECRAWL_LEDGER`, `HIMMEL_IG_PROBE_CACHE`, `HIMMEL_IG_PROBE_TTL_S`, `IG_SCRAPLING_PYTHON`, `X_SCRAPLING_PYTHON`, `YT_SCRAPLING_PYTHON`, and the explicit `FETCH_HEALTH_REDDIT_URL`, `FETCH_HEALTH_FXTWITTER_URL`, `FETCH_HEALTH_INSTAGRAM_EMBED_URL`, `FETCH_HEALTH_INSTAGRAM_MEDIA_URL`, `FETCH_HEALTH_X_MEDIA_URL`, `FETCH_HEALTH_YOUTUBE_URL`, `FETCH_HEALTH_JINA_URL` overrides; file-derived config is not passed wholesale to children |
 | himmelctl privileged installer | `HIMMELCTL_SUDO_PASSWORD` (stdin only, never exported) |
 
 Config-ui and himmelctl configuration/redaction readers intentionally inspect
@@ -756,7 +773,6 @@ for the future API lane and is not exported by these loaders.
 | `JIRA_EMAIL` / `JIRA_PROJECT_KEY` | — | `himmel.conf` | the Jira CLI's non-secret identifiers |
 | `JIRA_PROJECTS`, `JIRA_CLOUD_ID` | optional | `himmel.conf` | Jira CLI extras; `JIRA_CLOUD_ID` only for the optional Atlassian MCP |
 | `JIRA_BOARD_ID`, `JIRA_SEVERITY_FIELD` | optional | `.env` | Jira CLI extras |
-| `BITBUCKET_EMAIL` / `BITBUCKET_API_TOKEN` | optional | `.env` | Bitbucket CLI (`scripts/bitbucket/`) |
 | `CONFLUENCE_EMAIL` / `CONFLUENCE_API_TOKEN` | falls back to `JIRA_*` | `.env` | Confluence ops in the Jira CLI |
 | `ORGANIZATION_ID` | legacy — **no active reader** (self-flagged in the file) | `.env` | nothing in-repo |
 
@@ -773,9 +789,9 @@ and the config UI's Health page show the resolved pair.
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `TRACKER=jira\|local\|none` | detected: `jira` when `JIRA_PROJECT_KEY` is set, else `local` | env, `himmel.conf` | the tracker for this run, or for every repo when it stands in `himmel.conf`; beats `himmel.tracker` either way. `jira` without `JIRA_PROJECT_KEY` is refused |
-| `FORGE=github\|bitbucket\|local-git\|none` | detected from the origin host: `github.com` → `github`, `bitbucket.org` → `bitbucket`, any other origin (or none) inside a work tree → `local-git`, outside one → `none` | env | the Git host for this run; beats `himmel.forge`. `local-git` on a github.com / bitbucket.org origin is refused |
+| `FORGE=github\|local-git\|none` | detected from the origin host: `github.com` → `github`, any other origin (or none) inside a work tree → `local-git`, outside one → `none` | env | the Git host for this run; beats `himmel.forge`. `local-git` on a github.com origin is refused |
 | `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `local` or `none` |
-| `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github`, `bitbucket` or `local-git` (`none` is env-only) |
+| `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github` or `local-git` (`none` is env-only) |
 | `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. `#N` is always accepted too |
 | `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned, nothing uses it yet: the test command for `forge=local-git` |
 
@@ -891,7 +907,9 @@ the commit for which both answered `none`. That record passes the shipped `codex
 with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
 you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
 needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
-Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+Claude. `git config --local himmel.codeReview` decides for the rest: `cross-family-only` holds
+the merge until a model of another family than the writer has read the commit, `off` leaves the
+note out ([all values](guide/lead-and-worker.md#cross-family-code-review)). Then run `/pr-check`, merge on GitHub yourself, or start the session with
 `CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
 itself the `codex` row needs its own review.
 
@@ -1028,6 +1046,7 @@ change; token and access config live *outside* the repo):
 | `telegram` section | unset (every escalation goes to the DM; monitor lines still go to the monitoring chat, and the old keys below can still route `errors` and `needs-you` lines) | `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | `default_chief` and `chats.<key>` with `id`, `state` (`reply` / `out`) or `profile` (`general`, `front-desk`, `chief-inbox`, `clip`). A reply or two-way chat also needs its access.json `groups` line (`"mode": "reply"` for a reply chat). Every key: [`docs/setup/telegram.example.json`](setup/telegram.example.json); behaviour: [chats by group](internals/telegram-bridge.md#chats-by-group), [reply chats](internals/telegram-bridge.md#reply-chats), [profiles](internals/telegram-bridge.md#profiles). `bun scripts/telegram/routes.ts discover` prints the lines to paste |
 | `notice_chat_id` | `0` (the facts card goes to `operator_id`) | `/etc/himmel/afk-sudo.json`, root only (`sudoedit`) | the sudo asks group: root's notice bot sends the afk-sudo facts card there, and the broker takes an approval from it with the operator as sender. Keep only you, the sudo bot and this station's bridge bot in it (the doctor has a sudo-chat check for it; `bridge_bot_id` below lets the bridge bot through). The installer adds the key; re-install afk-sudo as root after an update |
 | `bridge_bot_id` | unset (the sudo-chat check FAILs on any third member) | `/etc/himmel/afk-sudo.json`, root only (`sudoedit`) | the bridge bot's numeric id, as a bare number (the digits before the `:` in its token). With it and a chat of three members or fewer, `afk-sudo notice-chat-members` asks Telegram (`getChatMember`) whether you, the sudo bot and that bot are each in the sudo chat, and the doctor accepts three members only when all three are and the count can be read again afterwards. Telegram guarantees that answer for other members only when the asking bot is an administrator. The installer does not add the key; add it by hand and re-install afk-sudo as root |
+| project of the private chat | unset (Himmel's own folder, or `defaultVault`) | `telegram.project` in `~/.himmel/config.json`, written only by you | the one folder your private chat with the bot reads, as a full path. The bot itself only reads; the project's own Claude Code hooks run there too and its environment settings count, so pick only a project you trust. The next message follows it. Groups and a project's own files do not touch it: [The bot knows your project](telegram-bridge.md#the-bot-knows-your-project) |
 | `TELEGRAM_ALERTS_CHAT_ID` / `TELEGRAM_STATUS_CHAT_ID` | unset (the operator's DM) | `himmel.conf.local`, then `himmel.conf` | old keys: they fill the `errors` and `needs-you` groups when the `telegram` section of `~/.himmel/config.json` leaves those unset ([chats by group](internals/telegram-bridge.md#chats-by-group)). A valid value is a negative group id that is not in access.json `groups`; anything else goes to the DM. Routing never reads them from the process environment or `.env` |
 
 **Session nudges & ambient context** (all warn-only, all default-OFF except

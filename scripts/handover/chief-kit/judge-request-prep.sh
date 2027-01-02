@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # judge-request-prep.sh — the chief prepares a worker's judge request in one call.
 #
-#   judge-request-prep.sh <pr> [<head>] [--chief <session>] [--bucket <dir>] [--out-dir <dir>]
+#   judge-request-prep.sh <pr> [<head>] --chief <session> [--bucket <dir>] [--out-dir <dir>]
 #                         [--letter <A-Z, 1-3>] [--supersedes <qid>]... [--ruling <id>]
 #                         [--delta-class <trust|finding|none>] [--rejudge-reason <text>]
 #
@@ -29,7 +29,7 @@
 # The desk's desk-runs.jsonl and judge-requests.jsonl are read by nothing here. A moved head, a PR with
 # no request, no ticket key in the PR title, a clean merge of main (the generator names the
 # --delta-noop write to run) or a spec the generator refuses exits non-zero with ONE reason line on
-# stderr and nothing on stdout. --chief defaults to HIMMEL_BUS_NAME. The bucket defaults to the one
+# stderr and nothing on stdout. --chief is required. The bucket defaults to the one
 # go-gate.sh resolves for this checkout.
 # Exit: 0 ok; 1 refused; 2 usage.
 set -u
@@ -38,8 +38,8 @@ ANCHOR="$(cd "$HERE/../../.." && pwd)"
 
 die() { printf 'judge-request-prep: %s\n' "$1" >&2; exit "${2:-1}"; }
 
-USAGE="usage: judge-request-prep.sh <pr> [<head>] [--chief <session>] [--bucket <dir>] [--out-dir <dir>] [--letter <L>] [--supersedes <qid>]... [--ruling <id>] [--delta-class <trust|finding|none>] [--rejudge-reason <text>]"
-PR="" HEAD_SHA="" CHIEF="${HIMMEL_BUS_NAME:-}" BUCKET="" OUT="${HOME:-}/.cache/himmel/judge-prep"
+USAGE="usage: judge-request-prep.sh <pr> [<head>] --chief <session> [--bucket <dir>] [--out-dir <dir>] [--letter <L>] [--supersedes <qid>]... [--ruling <id>] [--delta-class <trust|finding|none>] [--rejudge-reason <text>]"
+PR="" HEAD_SHA="" CHIEF="" BUCKET="" OUT="${HOME:-}/.cache/himmel/judge-prep"
 NPOS=0 LETTER="" RULING="" DELTA_CLASS="" REJUDGE="" SUPERSEDES=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -65,7 +65,7 @@ fi
 case "$LETTER" in ''|[A-Z]|[A-Z][A-Z]|[A-Z][A-Z][A-Z]) ;; *) die "--letter '$LETTER' must be 1-3 upper-case letters" 2 ;; esac
 case "$RULING" in *[!0-9]*|0) die "--ruling '$RULING' is not a decision id (a positive whole number)" 2 ;; esac
 case "$DELTA_CLASS" in ''|trust|finding|none) ;; *) die "--delta-class '$DELTA_CLASS' must be trust, finding or none" 2 ;; esac
-[ -n "$CHIEF" ] || die "no chief session: pass --chief <your session> (HIMMEL_BUS_NAME is unset)" 2
+[ -n "$CHIEF" ] || die "no chief session: pass --chief <your session>" 2
 command -v jq >/dev/null 2>&1 || die "jq is not on PATH" 2
 
 . "$ANCHOR/scripts/lib/git-clean.sh" || die "cannot load git environment helper"

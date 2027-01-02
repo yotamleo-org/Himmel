@@ -113,7 +113,7 @@ test("cost route: a slow cost read does not hold up another route", async () => 
       probes++;
     }
     await cost;
-    expect(turns).toBeGreaterThan(ledger.length / (1 << 20) / 2);
+    expect(turns).toBeGreaterThan(10);
     expect(last - first).toBeGreaterThan(3);
   } finally {
     JSON.parse = parse;
@@ -132,7 +132,7 @@ test("cost route: a default-day answer is the same on a second call and with ?da
 test("cost nav: the rail lists Cost on both documents and the chief's landing opens it", () => {
   expect(PAGES.map((p: { id: string }) => p.id)).toContain("cost");
   for (const here of ["console", "agui"] as const)
-    expect(navLinks({ here, token: TOKEN, current: "cost", layers: { cost: true } }).filter((l: { current: boolean }) => l.current).map((l: { label: string }) => l.label)).toEqual(["Cost"]);
+    expect(navLinks({ here, current: "cost", layers: { cost: true } }).filter((l: { current: boolean }) => l.current).map((l: { label: string }) => l.label)).toEqual(["Cost"]);
   expect(parseLanding(`#t=${"a".repeat(8)}&page=cost`)).toEqual({ token: "a".repeat(8), page: "cost" });
 });
 

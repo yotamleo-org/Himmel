@@ -5,7 +5,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -100,18 +103,29 @@ func TestSkippedLinesHoldNoSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scripts, libs := 0, 0
-	for rel := range strings.SplitSeq(strings.TrimSuffix(string(list), "\x00"), "\x00") {
-		path := filepath.Join(root, rel)
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		scripts++
-		libs += len(compare(rel, raw, path, root).Libs)
+	var scripts, libs atomic.Int64
+	var readers sync.WaitGroup
+	names := make(chan string)
+	for range runtime.GOMAXPROCS(0) {
+		readers.Go(func() {
+			for rel := range names {
+				path := filepath.Join(root, rel)
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					continue
+				}
+				scripts.Add(1)
+				libs.Add(int64(len(compare(rel, raw, path, root).Libs)))
+			}
+		})
 	}
-	t.Logf("%d scripts, %d sourced files", scripts, libs)
-	if scripts < 100 || libs < 100 {
-		t.Errorf("only %d scripts and %d sourced files", scripts, libs)
+	for rel := range strings.SplitSeq(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+		names <- rel
+	}
+	close(names)
+	readers.Wait()
+	t.Logf("%d scripts, %d sourced files", scripts.Load(), libs.Load())
+	if scripts.Load() < 100 || libs.Load() < 100 {
+		t.Errorf("only %d scripts and %d sourced files", scripts.Load(), libs.Load())
 	}
 }

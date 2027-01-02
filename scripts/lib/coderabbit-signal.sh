@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # coderabbit-signal.sh — the ONE reader for "what did CodeRabbit say about this SHA?"
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 _crs_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _crs_gh() {
     if [ -n "${GH_CMD:-}" ]; then "$GH_CMD" "$@"; return $?; fi

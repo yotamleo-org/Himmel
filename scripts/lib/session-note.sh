@@ -50,7 +50,7 @@ without_secrets() {
         next="$(printf '%s' "$text" | without_cut_keys && printf x)" || { printf '(removed by the secret scan)'; return 4; }
         text="${next%x}" ;;
     esac
-    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; printf '%s' "$text"; return 3; }
+    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; return 3; }
     while [ -n "$dir" ] && [ ! -f "$dir/.gitleaks.toml" ]; do
         case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
     done
@@ -61,7 +61,6 @@ without_secrets() {
         fi
         if [ -z "$found" ]; then
             echo "session-note: the secret scan failed, so the text was not scanned" >&2
-            printf '%s' "$text"
             return 3
         fi
         next="$(printf '%s' "$text" | HOME=/dev/null jq -Rsj --slurpfile found <(printf '%s' "$found") '
@@ -75,6 +74,31 @@ without_secrets() {
     done
     printf '(removed by the secret scan)'
     return 4
+}
+
+without_left_out_paths() {
+    local here known=1 folders="" name lists list more rc
+    here="$(dirname "${BASH_SOURCE[0]}")"
+    # shellcheck source=scripts/guardrails/phi-egress-lib.sh
+    . "$here/../guardrails/phi-egress-lib.sh" || return 1
+    for name in phi-roots egress-denylist; do
+        rc=0
+        lists="$(_guard_phi_list_paths "$name")" || rc=$?
+        [ "$rc" -ne 3 ] || continue
+        [ "$rc" -eq 0 ] || { known=0; continue; }
+        while IFS= read -r list; do
+            more="$(_guard_phi_list_entries "$list")" || known=0
+            folders="$folders
+$more"
+        done <<<"$lists"
+    done
+    python3 -I -B "$here/left_out_paths.py" "$known" "$folders" "$@"
+}
+
+_without_hidden() {
+    local note
+    note="$(without_left_out_paths "${WORKTREE_ABS:-}")" || return 5
+    printf '%s\n' "$note" | without_secrets "${NOTE_VAULT:-}"
 }
 
 render_session_note() {
@@ -104,6 +128,9 @@ render_session_note() {
     local files_raw="${FILES_RAW:-}" files_count="${FILES_COUNT:-0}"
     if [ -z "$files_raw" ] && [ -n "${EDITED_PATHS:-}" ]; then
         files_raw="$EDITED_PATHS"
+    fi
+    if [ -n "$files_raw" ]; then
+        files_raw="$(printf '%s\n' "$files_raw" | without_left_out_paths "${WORKTREE_ABS:-}" drop)" || return 5
         files_count="$(printf '%s\n' "$files_raw" | grep -c '.')"
     fi
     local files_section=""
@@ -146,7 +173,7 @@ ${raw_body}"
 > _Transcript unavailable._"
     fi
 
-    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | without_secrets "${NOTE_VAULT:-}" || [ $? = 3 ]
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | _without_hidden
 ---
 date: ${NOW_ISO}
 type: session

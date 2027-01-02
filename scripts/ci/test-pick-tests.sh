@@ -162,8 +162,6 @@ scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
 scripts/handover/platform-dropped.re scripts/himmel/test-runtime-release-pack.sh
 VERSION scripts/himmel/test-runtime-release-pack.sh
 marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/himmel/test-runtime-release-pack.sh
-marketplace/plugins/himmel-bus/lib/zz-new.ts scripts/himmel/test-runtime-release-pack.sh
-marketplace/plugins/himmel-bus/lib scripts/himmel/test-runtime-release-pack.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/cr/test-impacted-suites.sh scripts/cr/test-impacted-suites-b.sh
@@ -175,11 +173,9 @@ scripts/jira/src/commands/transition.ts scripts/ci/test-pr-plan.sh
 scripts/jira/src/commands/release.test.ts scripts/ci/test-pr-plan.sh
 scripts/bitbucket/src/client.ts scripts/ci/test-pr-plan.sh
 scripts/himmel-run/src/gc.ts scripts/ci/test-pr-plan.sh
-plugins/himmel-gh/lib/forge/bitbucket-cli.mjs scripts/ci/test-pr-plan.sh
+plugins/himmel-gh/lib/repo-context-cli.mjs scripts/ci/test-pr-plan.sh
 plugins/himmel-jira/lib/check-env.mjs scripts/ci/test-pr-plan.sh
-marketplace/plugins/himmel-bus/lib/a2a.mjs scripts/ci/test-pr-plan.sh
 marketplace/plugins/luna-mcp/scripts/land-merge.sh scripts/ci/test-pr-plan.sh
-marketplace/plugins/himmel-bus/bin/bus scripts/ci/test-pr-plan.sh
 scripts/himmel-run/bin/himmel-run scripts/ci/test-pr-plan.sh
 scripts/jira/src/jira-destination.d.mts scripts/ci/test-pr-plan.sh
 marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.sh
@@ -197,7 +193,6 @@ marketplace/plugins/himmel-ops/commands/zz-gone.md scripts/eval/routing/test-sco
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md scripts/eval/routing/test-score.sh
 scripts/eval/routing/cases/open.jsonl scripts/eval/routing/test-score.sh
 marketplace/plugins/himmel-ops/.claude-plugin/plugin.json scripts/eval/routing/test-score.sh
-marketplace/plugins/himmel-bus/server/index.mjs scripts/eval/routing/test-score.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
@@ -227,7 +222,7 @@ docs/launchers.md scripts/models/test-wording-sites.sh
 scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
 LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
 .github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
-.github/workflows/zz-new-workflow.yml scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
+.github/workflows/zz-new-workflow.yml scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-gate.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
 .github/workflows/zz-new-workflow.yaml scripts/upstreams/test-ci-tool-pins.sh
 ROWS
 while read -r path avoids; do

@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # Validates commit message format.
 # Required: conventional commit  type[(scope)]: message
-# A ticket reference is required by DEFAULT; TICKET_ID_REQUIRED=0
-# opts out. The pattern comes from TICKET_ID_PATTERN, else JIRA_PROJECT_KEY
-# (PROJECT-N), else himmel's own `#N` enumeration — the no-Jira ticket system
-# the handover skill's new-epic/new-task allocates, not a relaxed fallback.
-# scripts/lib/project-mode.sh resolves all of it.
 # Skips: merge commits and revert commits. fixup/squash skip only the shape check.
 
 # Resolve the message file, and FAIL CLOSED when there is not one.
@@ -115,7 +110,7 @@ warn_nonconforming_attestation_trailers() {
   fi
 
   local plat_skip_re='^[[:space:]]*\[skip platforms-check\]'
-  local plat_token_re='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'
+  local plat_token_re='(linux|macos|ubuntu|debian|fedora|arch|mac|darwin|posix)'
   local plat_trailer_re='^[[:space:]]*Platforms tested:'
   local plat_attest_re="${plat_trailer_re}[[:space:]]*${plat_token_re}([^[:alnum:]]|$)"
   local plat_trailer_hit plat_skip_hit plat_attest_hit
@@ -201,7 +196,7 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   echo "COMMIT REJECTED: message does not match conventional commit format."
   echo ""
   echo "  Required:  type(scope): message"
-  echo "  Ticket:    required by default; TICKET_ID_REQUIRED=0 opts out"
+  echo "  Ticket:    required once you chose a ticket system; TICKET_ID_REQUIRED=0 opts out"
   echo ""
   echo "  Types: feat fix chore docs refactor test style perf ci build revert"
   echo ""

@@ -4,8 +4,7 @@
 #
 # Background. himmel has three SessionEnd hooks: refresh-where-are-we-on-end +
 # jira-nudge-on-end (himmel-ops plugin hooks.json, exec-if-exists via
-# $CLAUDE_PROJECT_DIR) and end-session-wiki (user-scope settings-template via
-# run-pwsh.sh + the .sh twin). Under Codex none of them ran: .codex/hooks.json had
+# $CLAUDE_PROJECT_DIR) and end-session-wiki (user-scope settings-template). Under Codex none of them ran: .codex/hooks.json had
 # no Stop key, and the plugin wrapper's $CLAUDE_PROJECT_DIR is unset under Codex
 # (the same no-op class already fixed for SessionStart). Fix: wire all three
 # into .codex/hooks.json Stop via run-hook.sh --sandbox.
@@ -47,12 +46,6 @@
 # stripped and HOME is pointed at a temp dir (so no HOME-rooted lookup -- vault
 # resolution, jira breadcrumb store -- ever touches real machine state). No network,
 # no real Telegram (relay stubbed). bash 3.2-safe.
-#
-# Coverage note: end-session-wiki.sh self-guards out on msys*/cygwin*/Windows_NT
-# (run-hook.sh is Unix-only), so on a Windows
-# Git-Bash runner its section-2 smoke is a trivial exit-0 -- its Stop routing is
-# exercised end-to-end only on POSIX. The adapter Stop branch itself is fully
-# covered cross-platform by sections 3 (nudge) + 4 (stub).
 set -uo pipefail
 
 HOOKS_DIR="$(cd "$(dirname "$0")" && pwd)"
