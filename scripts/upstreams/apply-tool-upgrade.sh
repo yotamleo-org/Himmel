@@ -17,7 +17,8 @@ usage() {
   echo "                    nothing' are indistinguishable." >&2
   echo "  --unattended      refuse any entry not marked upgrade.unattended:true" >&2
   echo "  exit: 0 upgraded | 1 already current | 2 usage/registry/not-installed" >&2
-  echo "        | 3 SKIP not auto-upgradable | 4 ran but did not reach the target" >&2
+  echo "        | 3 SKIP not auto-upgradable, or the release is still too young" >&2
+  echo "        | 4 ran but did not reach the target" >&2
 }
 
 NAME=""
@@ -199,6 +200,7 @@ if version_gt "$before" "$after"; then
 fi
 
 if [ "$after" = "$before" ]; then
+  [ "$cmd_rc" -ne 5 ] || exit 3
   if [ -n "$TARGET" ]; then
     echo "apply-tool-upgrade: FAILED — $NAME is still $after, target was $TARGET (command exited rc=$cmd_rc)." >&2
     echo "    An upgrade that exits 0 without reaching the target is not a success:" >&2

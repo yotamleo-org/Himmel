@@ -12,12 +12,6 @@
       "{\"id\":\"h141\",\"query\":\"how expensive is spawning processes on Windows and how do we reduce it\",\"lex\":\"MSYS spawn economics defork\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/script-runtime-practices.md\"]}"
     ]
   },
-  "scripts/guardrails/git-env-baseline.txt": {
-    "reason": "comment that is still true (history or detector scope)",
-    "lines": [
-      "# Python / PowerShell, file level (extensions newly scanned). PowerShell is windows-parked."
-    ]
-  },
   "scripts/guardrails/leak-classes.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
@@ -69,21 +63,6 @@
     "lines": [
       "        find|find.exe|*/find|*/find.exe) ;;",
       "        find|find.exe)    sw_find_walks_unproven_cwd; return ;;"
-    ]
-  },
-  "scripts/hooks/block-bare-qmd-query.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "RUNTIME='((bun|node|bunx|npx|deno)(\\.exe)?[\"'\\'']?'\"$OPTV\"'[[:space:]]+((run|x)[[:space:]]+)?'\"$EXEPFX\"')?'",
-      "    case \"${1%.exe}\" in",
-      "        case \"${t%.exe}\" in",
-      "    b=${b%.exe}"
-    ]
-  },
-  "scripts/hooks/block-chokepoint-env-prefix.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "            bash|sh|*/bash|*/sh|bash.exe|*/bash.exe|sh.exe|*/sh.exe|.|source)"
     ]
   },
   "scripts/hooks/block-destructive-commands.sh": {
@@ -151,22 +130,10 @@
       "        node|node.exe|*/node|*/node.exe) ;;"
     ]
   },
-  "scripts/hooks/block-pr-check-args.sh": {
-    "reason": "comment that is still true (history or detector scope)",
-    "lines": [
-      "# (claude.exe 2.1.251 — the published hook docs disagree with the binary on two"
-    ]
-  },
   "scripts/hooks/block-read-secrets.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
       "            cmd=\"${d##*/}\"; cmd=\"${cmd%.exe}\""
-    ]
-  },
-  "scripts/hooks/block-rogue-claude-schedule.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# where the .bat was just `\"claude.exe\" \"load <handover> overnight mode\"` — no"
     ]
   },
   "scripts/hooks/block-rogue-codex-exec.sh": {
@@ -217,26 +184,6 @@
       "#                                    no .exe — a `$cmd`/absolute interpreter"
     ]
   },
-  "scripts/hooks/check-commit-msg.sh": {
-    "reason": "classifier vocabulary (platform names the Platforms tested trailer accepts, a pinned copy of scripts/lib/attest-trailers.sh), not a Windows code path",
-    "lines": [
-      "  local plat_token_re='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'"
-    ]
-  },
-  "scripts/hooks/check-no-headless-gemini.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "PATTERN='(^|[^A-Za-z0-9_-])(gemini|agy)(\\.exe|\\.cmd)?[[:space:]]+(-p|--prompt|--bg)($|[^A-Za-z0-9_-])'",
-      "SPAWN_PATTERN=$(headless_spawn_pattern '(gemini|agy)(\\.exe|\\.cmd)?')"
-    ]
-  },
-  "scripts/hooks/check-platforms-tested.sh": {
-    "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
-    "lines": [
-      "#   *.sh, *.bash, *.zsh, *.ps1, *.psm1, *.psd1, *.cmd, *.bat",
-      "        darwin, wsl, posix, gitbash, git-bash, powershell, pwsh"
-    ]
-  },
   "scripts/hooks/check-settings-portability.sh": {
     "reason": "the .exe-in-hook-command detector and its selftests",
     "lines": [
@@ -246,14 +193,6 @@
       "selftest \"$EXE_PATTERN\" '      \"command\": \"if [ -f \\\"$X\\\" ]; then tool.exe run; fi\"' 'EXE_PATTERN (escaped-quote crossing)'",
       "if grep -Eq \"$EXE_PATTERN\" <<< '      \"Bash(curl.exe:*)\",'; then",
       "    echo \"  - no .exe/.EXE in a hook command\""
-    ]
-  },
-  "scripts/hooks/guard-pr-check-literal.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "                case \"${x%.exe}\" in",
-      "| (\"(?:^|[\\\\s;&|(\\\"'=])(?:[^\\\\s;&|(\\\"'=]*/)?(?:(?:\" + ($SHELLS | join(\"|\")) + \")(?:\\\\.exe)?|source|\\\\.|exec|eval)\\\\s+(?:-\\\\S+\\\\s+)*\\\\S*(?:\" + $names_re + \")\\\\.sh\") as $RUNGATE",
-      "  def pname: bname | sub(\"\\\\A=+\"; \"\") as $b | ($b | ascii_downcase | sub(\"\\\\.exe\\\\z\"; \"\")) as $c | if $c | isin($SHELLS) then $c else $b end;"
     ]
   },
   "scripts/hooks/infra-destroy-verbs.json": {
@@ -285,25 +224,6 @@
     "reason": "Linux claude --bg sessions run as a process named claude.exe (probe f), not a Windows reference",
     "lines": [
       "        if [ \"$comm\" = claude ] || [ \"$comm\" = claude.exe ] || is_version \"$comm\"; then"
-    ]
-  },
-  "scripts/insights/session-analyzer.sh": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "    /^TOOL:PowerShell/  { bash++; next }",
-      "    printf '| Bash/PowerShell   | %d |\\n' \"$TOOL_BASH\""
-    ]
-  },
-  "scripts/lib/attest-trailers.sh": {
-    "reason": "classifier vocabulary (platform names the Platforms tested trailer accepts), not a Windows code path",
-    "lines": [
-      "ATTEST_PLATFORM_RE='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'"
-    ]
-  },
-  "scripts/lib/session-transcript.sh": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "                | select(.type == \"tool_use\" and (.name == \"Bash\" or .name == \"PowerShell\"))"
     ]
   },
   "scripts/lib/unchecked-mktemp.sh": {

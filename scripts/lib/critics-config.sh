@@ -113,7 +113,11 @@ critics_config_resolve() {
         local_path=$(_ccfg_local_path "$crdir")
         [ -f "$local_path" ] || local_path=""
     fi
-    CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
+    local cr_required=""
+    if git rev-parse --git-dir >/dev/null 2>&1; then
+        cr_required="$(git config --local --bool --get himmel.coderabbitRequired)" || [ "$?" -eq 1 ] || return 2
+    fi
+    CCFG_CR_REQUIRED="$cr_required" CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
     CCFG_LOCAL="$local_path" CCFG_OWN_LIST="${CRITICS_JSON:-}${CRITICS_BASE_JSON:-}" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
 const fs = require("fs"), e = process.env;
 const fail = (file, why) => { process.stderr.write(file + ": " + why + "\n"); process.exit(2); };
@@ -189,6 +193,7 @@ return out.filter(Boolean).map((r) => {
 });
 }
 const panel = mergeRows("panel");
+if (e.CCFG_CR_REQUIRED === "true") for (const r of panel) if (r.slug === "coderabbit") r.mode = r.configured_mode = "hard";
 const standby = mergeRows("standby");
 let review = null, reviewFile = e.CCFG_BASE;
 if (local && Object.prototype.hasOwnProperty.call(local, "review")) { review = local.review; reviewFile = e.CCFG_LOCAL; }
