@@ -314,6 +314,7 @@ scripts/lib/himmel-tmp.sh scripts/audits/test-dropped-work.sh scripts/audits/tes
 docs/setup/settings-template.json scripts/test-adopt.sh scripts/test-adopt-qmd-jira.sh scripts/test-adopt-user-luna.sh
 docs/handover/worker-sections/succession.md scripts/handover/test-succession-docs.sh
 scripts/himmelctl/lib/secret-store.js scripts/himmelctl/test/test-secret-store.sh
+scripts/qa/model-registry.json scripts/qa/scorecard.test.mjs
 ROWS
 
 reads="$fx/reads"
@@ -385,6 +386,33 @@ scripts/lib/tool.py test-loaded.sh
 scripts/lib/other.py test-beside.sh
 scripts/lib/inside.py test-inside.sh
 ROWS
+mkdir -p "$reads/js/lib" "$reads/pack" "$reads/quiet" "$reads/scripts/ci"
+printf '^quiet$\tno-test-command\n' > "$reads/scripts/ci/pick-tests.tsv"
+echo "readFileSync('./data.json');" > "$reads/quiet/in.test.mjs"
+echo "import { shared } from './rows.test.mjs';" > "$reads/js/second.test.mjs"
+echo "import { rows } from './lib/rows.mjs';" > "$reads/js/rows.test.mjs"
+printf "import './deeper';\nconst at = join(HERE, 'rows.json');\n" > "$reads/js/lib/rows.mjs"
+echo "const common = new URL('../common.json', import.meta.url);" > "$reads/js/lib/deeper.ts"
+echo "const other = join(HERE, 'alone.json');" > "$reads/js/lib/alone.mjs"
+for f in js/common.json js/lib/rows.json js/lib/alone.json pack/package.json pack/data.json quiet/package.json quiet/data.json; do echo '{}' > "$reads/$f"; done
+echo "readFileSync('data.json');" > "$reads/pack/in.test.mjs"
+for i in $(seq 21); do echo "import './hub.mjs';" > "$reads/js/h$i.test.mjs"; done
+echo > "$reads/js/hub.mjs"
+git -C "$reads" add -A
+while read -r path want; do
+    got=$(readers_of "$path")
+    if [ "$got" = "${want:+$want }" ]; then pass "a change to $path starts ${want:-no test by its imports}"; else fail "a change to $path starts '$got' and not '$want'"; fi
+done << 'ROWS'
+js/lib/rows.mjs js/rows.test.mjs js/second.test.mjs
+js/lib/rows.json js/rows.test.mjs js/second.test.mjs
+js/lib/deeper.ts js/rows.test.mjs js/second.test.mjs
+js/common.json js/rows.test.mjs js/second.test.mjs
+js/rows.test.mjs js/second.test.mjs
+quiet/data.json quiet/in.test.mjs
+js/lib/alone.json
+js/hub.mjs
+pack/data.json
+ROWS
 unclear() { (cd "$1" && python3 -I "$here/linked-tests.py" --unclear ""); }
 if got=$(unclear "$reads") && [ -z "$got" ]; then pass "a test whose paths can be followed is not reported"; else fail "reported without a reason: $got"; fi
 cat > "$reads/scripts/t/test-odd.sh" << 'TEXT'
@@ -401,6 +429,8 @@ if got=$(unclear "$repo") && [ -z "$got" ]; then
 else
     fail "a change to these files would not start the test that reads them; set the variable with \$(dirname ...) or from another folder variable, or write the path from the root: $got"
 fi
+got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" scripts/config-ui/public/app.js 2> /dev/null | cut -f1)
+if grep -qxF bun:scripts/config-ui <<< "$got" && ! grep '^scripts/config-ui/.*\.ts$' <<< "$got"; then pass "a folder of Bun tests that is picked starts none of them a second time"; else fail "a folder of Bun tests is picked together with single tests of it"; fi
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"
