@@ -2140,7 +2140,7 @@ out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/setting
 expect_eq "Rt every profile seeded: rc 0" "$rc" 0
 expect_eq "Rt the update removes exactly these" \
     "$(jq -r --slurpfile now "$RT/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$RT/seeded.json" | LC_ALL=C sort | tr '\n' ' ')" \
-    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
+    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_signer claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
 
 rt_seed
 python3 -I - "$RT/statev2.sqlite" <<'PY'
