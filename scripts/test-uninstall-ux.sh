@@ -549,15 +549,19 @@ else fail "DOC2 install.md does not qualify --purge-state with the running-super
 m1_want himmel-conf state file - 8 none
 m1_want himmel-conf-local state file - 8 none
 m1_want himmel-config-json state file - 8 none
+m1_want settings-history state file - 8 none
 c_plant() {
     printf 'HIMMEL_INITIATIVE=opt-in\n' > "$FX_HOME/.himmel/himmel.conf"
     printf 'HIMMEL_INITIATIVE=off\n' > "$FX_HOME/.himmel/himmel.conf.local"
     printf '{"graphify":{"salus_ollama_cloud_ok":false}}\n' > "$FX_HOME/.himmel/config.json"
-    for c_f in himmel.conf himmel.conf.local config.json; do
+    mkdir -p "$FX_HOME/.himmel/state"
+    printf '{"id":"0123456789ab"}\n' > "$FX_HOME/.himmel/state/settings-history.jsonl"
+    cp "$FX_HOME/.himmel/state/settings-history.jsonl" "$FX_HOME/.himmel/state/settings-history.jsonl.1"
+    for c_f in himmel.conf himmel.conf.local config.json state/settings-history.jsonl state/settings-history.jsonl.1; do
         [ -f "$FX_HOME/.himmel/$c_f" ] && [ ! -L "$FX_HOME/.himmel/$c_f" ] || fail "C setup: $c_f was not planted as a regular file"
     done
 }
-c_files() { printf '%s\n' "$FX_HOME/.himmel/himmel.conf" "$FX_HOME/.himmel/himmel.conf.local" "$FX_HOME/.himmel/config.json"; }
+c_files() { printf '%s\n' "$FX_HOME/.himmel/himmel.conf" "$FX_HOME/.himmel/himmel.conf.local" "$FX_HOME/.himmel/config.json" "$FX_HOME/.himmel/state/settings-history.jsonl" "$FX_HOME/.himmel/state/settings-history.jsonl.1"; }
 c_sum() { c_files | while IFS= read -r c_f; do if [ -f "$c_f" ]; then cksum < "$c_f"; else echo "missing $c_f"; fi; done; }
 
 fixture c1
@@ -577,7 +581,7 @@ c_plant
 c2_before=$(c_sum)
 run_uninstall --yes --skip-plugins
 assert_rc "C2 default uninstall with the config files planted" 0 "$rc"
-if [ "$(c_sum)" = "$c2_before" ]; then pass "C2 the three config files are byte-identical after a default uninstall"
+if [ "$(c_sum)" = "$c2_before" ]; then pass "C2 the config files and the history of settings are byte-identical after a default uninstall"
 else fail "C2 a default uninstall changed or removed a config file"; fi
 assert_has "C2 NOT touched report names himmel.conf" "$FX_HOME/.himmel/himmel.conf — " "$out"
 
@@ -588,6 +592,11 @@ assert_rc "C3 --purge-state uninstall with the config files planted" 0 "$rc"
 for c_f in himmel.conf himmel.conf.local config.json; do
     assert_absent "C3 --purge-state removes $c_f" "$FX_HOME/.himmel/$c_f"
     assert_has "C3 read-back reports $c_f absent" "verified: absent $FX_HOME/.himmel/$c_f" "$out"
+done
+for c_f in settings-history.jsonl settings-history.jsonl.1; do
+    assert_absent "C3 --purge-state removes $c_f" "$FX_HOME/.himmel/state/$c_f"
+    if grep -qxF "  verified: absent $FX_HOME/.himmel/state/$c_f" <<< "$out"; then pass "C3 read-back reports $c_f absent"
+    else fail "C3 read-back reports $c_f absent"; fi
 done
 
 fixture c4
