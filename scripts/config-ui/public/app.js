@@ -100,7 +100,7 @@ let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
 let settings = null, settingsUi = newUi(), settingsGen = 0, inSetList = false;
-const luna = lunaPage({ get: (path) => read(path), post: (path, body) => post(path, body), paint: () => { if (currentPage.id === "config") paint(); } });
+const luna = lunaPage({ get: (path) => read(path), post: (path, body) => post(path, body), paint: () => { if (currentPage.id === "config") paint(); }, focus: (at) => document.querySelector(at)?.focus({ preventScroll: true }) });
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
