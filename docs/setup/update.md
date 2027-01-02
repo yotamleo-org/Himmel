@@ -70,6 +70,7 @@ did not reach are marked `not-attempted`. Fix the cause, then run the update aga
 
 | What you see | What to do |
 |---|---|
+| `nothing was pulled. The new version changes how Codex starts Himmel's checks` | Close Codex, run the command that the message prints, then open `codex` in the project, type `/hooks` and approve. |
 | `checkout has uncommitted changes — refusing to` | The himmel clone has local changes. Look at them with `git -C ~/himmel status`, then commit or stash them. |
 | `histories diverged; resolve manually, then re-run` | Your clone has commits that the release does not have. Compare the two before you decide which to keep. |
 | `could not fetch tags from origin` | `origin` could not be reached. Check your connection and the remote. |
