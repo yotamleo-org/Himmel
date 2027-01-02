@@ -101,7 +101,7 @@ func (p proof) plain(s string) bool {
 		return true
 	}
 	real, err := filepath.EvalSymlinks(s)
-	if err != nil {
+	if err != nil || p.secretOnTheWay(s) {
 		return false
 	}
 	lower := strings.ToLower(real)
@@ -109,6 +109,27 @@ func (p proof) plain(s string) bool {
 		return false
 	}
 	return !slices.ContainsFunc(places, func(m string) bool { return strings.Contains(lower+"/", m) }) && !p.token(real)
+}
+
+const maxHops = 40
+
+func (p proof) secretOnTheWay(s string) bool {
+	at := strings.TrimRight(s, "/")
+	for range maxHops + 1 {
+		to, err := os.Readlink(at)
+		if err != nil {
+			return false
+		}
+		if !strings.HasPrefix(to, "/") {
+			to = at[:strings.LastIndex(at, "/")+1] + to
+		}
+		lower := strings.ToLower(filepath.Clean(to))
+		if names(lower) || p.token(lower) {
+			return true
+		}
+		at = to
+	}
+	return true
 }
 
 // visits gives every folder the command can stand in. It gives up on a folder

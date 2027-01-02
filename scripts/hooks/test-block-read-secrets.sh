@@ -1777,7 +1777,7 @@ thin_table() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path codex_home cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path codex_home cloud_cred_path floor_key_dir_path g4_link_names_secret g4_secret_path is_secret_path rs_glob_thin; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         [ -n "$def" ] || { echo "GAP no function $f"; exit 1; }
         eval "$def"
@@ -1864,7 +1864,7 @@ thin_again() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path codex_home cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin rs_glob_thin_once rs_expand rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path codex_home cloud_cred_path floor_key_dir_path g4_link_names_secret g4_secret_path is_secret_path rs_glob_thin rs_glob_thin_once rs_expand rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         eval "$def"
     done
@@ -2873,6 +2873,27 @@ assert_rc "14638 allowed: the same with the full name of sed" 0 "$(nf_rc "$(j_ba
 assert_rc "14638 allowed: every folder after a folder change" 0 "$(cd "$nf_dir/docs" && run_case "$(j_bash 'cd sub && grep -r x */')")"
 assert_rc "14638 Read of a link to a page" 0 "$(nf_rc "$(j_read "$nf_dir/readme")")"
 assert_rc "14638 Grep in a linked folder of pages" 0 "$(nf_rc "$(j_grep "$nf_dir/pages/")")"
+mkdir "$nf_dir/chain" && echo made up > "$nf_dir/chain/store" && ln -s store "$nf_dir/chain/.env" && ln -s .env "$nf_dir/chain/half" && ln -s half "$nf_dir/chain/start" \
+    && ln -s "$nf_dir/chain/start" "$nf_dir/chain/far" && ln -s store "$nf_dir/chain/easy" && ln -s easy "$nf_dir/chain/easier" && ln -s chain/start "$nf_dir/-start" || exit 1
+for n in half start far; do
+    assert_rc "14313 Read through a secret name on the way: $n" 2 "$(nf_rc "$(j_read "$nf_dir/chain/$n")")"
+    assert_rc "14313 refused: cat $n" 2 "$(nf_rc "$(j_bash "cat chain/$n")")"
+done
+assert_rc "14313 refused: cat -- -start" 2 "$(nf_rc "$(j_bash 'cat -- -start')")"
+assert_rc "14313 Grep through a secret name on the way" 2 "$(nf_rc "$(j_grep "$nf_dir/chain/start")")"
+mkdir "$nf_dir/chain/.aws" "$nf_dir/chain/.ssh" && echo made up > "$nf_dir/chain/.aws/store" && ln -s store "$nf_dir/chain/.aws/config" && ln -s config "$nf_dir/chain/.aws/start" \
+    && ln -s ../store "$nf_dir/chain/.ssh/config" && ln -s .ssh/config "$nf_dir/chain/dots" \
+    && mkdir "$nf_dir/chain/plain" && ln -s plain "$nf_dir/chain/.kube" && ln -s .kube "$nf_dir/chain/fold" \
+    && ln -s .env "$nf_dir/chain/"$'mid\n' && ln -s $'mid\n' "$nf_dir/chain/line" \
+    && ln -s ../store "$nf_dir/chain/.ssh/"$'known_hosts\n' && ln -s $'.ssh/known_hosts\n' "$nf_dir/chain/odd" || exit 1
+assert_rc "14313 refused: a linked folder with two separators at its end" 2 "$(nf_rc "$(j_bash 'grep -r x chain/fold//')")"
+assert_rc "14313 refused: a short name in such a folder" 2 "$(cd "$nf_dir/chain/.aws" && run_case "$(j_bash 'cat start')")"
+assert_rc "14313 Read through a name that ends in a line break" 2 "$(nf_rc "$(j_read "$nf_dir/chain/line")")"
+assert_rc "14313 Read through a guarded name with a line break at its end" 2 "$(nf_rc "$(j_read "$nf_dir/chain/odd")")"
+for n in easy easier store dots; do
+    assert_rc "14313 allowed: Read of $n" 0 "$(nf_rc "$(j_read "$nf_dir/chain/$n")")"
+    assert_rc "14313 allowed: cat $n" 0 "$(nf_rc "$(j_bash "cat chain/$n")")"
+done
 for n in home/.ssh/config home/.ssh/known_hosts home/.aws/config home/.aws/notes; do echo made up > "$nf_dir/$n"; done
 here_rc() { (cd "$nf_dir/home/$1" && run_case "$(j_bash "$2")"); }
 for w in 'cat plain' 'cat ./plain' 'cat "plain"' 'cat pla*n' 'cat < plain' 'cp plain /x/' 'gh api x -F a=@pla*n' "bash -c 'cat plain'" 'grep -r x .' 'cat plain.pub plain'; do

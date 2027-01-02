@@ -2327,9 +2327,11 @@ Prefer asking the operator to echo specific values via the `!` prefix
 instead of bypassing.
 
 **How a name is judged.** A separator at the end of a name does not count, and
-a link is judged by the file it points to as well as by its own name. One limit
-is accepted: a name that the command puts together itself (two strings joined by
-an expression, a format string) is not worked out.
+a link is judged by the file it points to and by every name on the way there, as
+well as by its own name. When the links go round in a circle, the call is
+refused. When nothing stands at the end, only the names count. One limit is
+accepted: a name that the command puts together itself (two strings joined by an
+expression, a format string) is not worked out.
 
 **A quoted PATTERN is data, not a read target.** For the
 grep-family (`grep`, `egrep`, `fgrep`, `rg`, `ripgrep`, `ag`) and the
