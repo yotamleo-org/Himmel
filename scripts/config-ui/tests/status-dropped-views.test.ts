@@ -1,6 +1,6 @@
 // Promise: Now, Live and Breakdown count the dropped work with one function, a piece with a ticket is that ticket, and a let-go piece is closed, not done, without closing its ticket.
 import { test, expect } from "bun:test";
-import { droppedBlock, droppedCounts } from "../public/status-dropped.js";
+import { droppedBlock, droppedCounts, dropsFor } from "../public/status-dropped.js";
 import type { DbFacts, DbRow } from "../status-db";
 import { buildStatus, type Facts, type Issue } from "../status-model";
 import type { Src, SrcId } from "../status-types";
@@ -96,4 +96,17 @@ test("the filters on Now find the second audit's piece of a ticket", () => {
   } finally {
     (globalThis as { document?: unknown }).document = before;
   }
+});
+
+test("each row of the order says its own dropped work, and more pieces do not make the page look through the rows more often", () => {
+  const ask = (n: number) => {
+    let looks = 0;
+    const rows = Array.from({ length: 40 }, (_, i) => ({ get keys() { looks++; return [`PROJ-${i}`, "PROJ-shared"]; } }));
+    const drops = dropsFor(rows, [{ id: "s", state: "nobody", ticket: "PROJ-shared", version: "v1", text: "Shared" }, ...Array.from({ length: n }, (_, i) => ({ id: `p${i}`, state: "nobody", ticket: `PROJ-${i}`, version: "v1", text: `Piece ${i}` }))], "v1", false);
+    return { said: rows.map((r) => drops.under(r)), looks };
+  };
+  const one = ask(1), many = ask(40);
+  expect(many.said[0]).toEqual([expect.stringContaining("Dropped: Shared"), expect.stringContaining("Dropped: Piece 0 ")]);
+  expect(many.said.slice(1)).toEqual(Array.from({ length: 39 }, (_, i) => [expect.stringContaining(`Dropped: Piece ${i + 1} `)]));
+  expect(many.looks).toBe(one.looks);
 });
