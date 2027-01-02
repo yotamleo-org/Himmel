@@ -50,7 +50,7 @@ function keepOwnConfOut(file) {
   const root = path.dirname(path.dirname(file));
   const opts = { cwd: root, encoding: 'utf8', env: gitEnv() };
   const keptOut = () => spawnSync('git', ['check-ignore', '-q', '.himmel/project.conf.local'], opts).status === 0;
-  if (keptOut() || ownConfProblem(file)) return;
+  if (keptOut()) return;
   const r = spawnSync('git', ['rev-parse', '--git-path', 'info/exclude'], opts);
   if (r.status !== 0) throw new Error(`git names no exclude file: ${r.stderr.trim()}`);
   const exclude = path.resolve(root, r.stdout.trim());
