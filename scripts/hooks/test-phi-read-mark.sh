@@ -12,6 +12,10 @@ PLUG="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks"
 HOOK="$PLUG/phi-read-mark.sh"
 CODEX_HOOK="$REPO_ROOT/scripts/hooks/phi-read-mark.sh"
 
+# shellcheck source=../lib/timeout-bin.sh
+. "$REPO_ROOT/scripts/lib/timeout-bin.sh"
+_timeout_bin_resolve
+
 PASS=0
 FAIL=0
 pass() { printf '  PASS  %s\n' "$1"; PASS=$((PASS+1)); }
@@ -203,6 +207,17 @@ expect_none sWrite "a tool outside Read, Grep, Glob, NotebookRead, Bash and Moni
 run "$HOOK" "$(post sVar Bash '{"command":"cat \"$V/notes/visit.md\""}')" V="$VAULT"
 expect_none sVar "residual: a path built from a variable is not seen (a narrowing, not a boundary)"
 
+echo "== few programs per call =="
+mkdir -p "$tmp/count"
+for prog in jq awk tr sort grep; do
+    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$prog" "$tmp/started" "$(type -P "$prog")" > "$tmp/count/$prog"
+    chmod +x "$tmp/count/$prog"
+done
+: > "$tmp/started"
+run "$HOOK" "$(post sFew Bash "$(bash_in "ls scripts")")" PATH="$tmp/count:$PATH"
+started=$(LC_ALL=C sort "$tmp/started" | tr '\n' ' ')
+if [ "$RC" = 0 ] && [ "$started" = "awk jq " ]; then pass "a harmless command starts jq once and awk once"; else fail "a harmless command starts jq once and awk once" "rc=$RC $started"; fi
+
 echo "== fail direction =="
 run "$HOOK" "$(post '../x' Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')")"
 if [ "$RC" = 2 ] && [ ! -e "$H/.himmel/x" ]; then pass "an invalid session_id exits 2 and writes nothing"; else fail "an invalid session_id exits 2 and writes nothing" "rc=$RC"; fi
@@ -216,6 +231,16 @@ printf '%s\n' 'def type: "x";' > "$H/.jq"
 run "$HOOK" "$(post sJq Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')")"
 expect_mark sJq "a jq library in the home folder that redefines type changes nothing: the read marks"
 rm -f "$H/.jq"
+
+run "$HOOK" "$(post sTwo Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')"){}"
+if [ "$RC" = 2 ]; then pass "a second document after the call is refused, not read as no call"; else fail "a second document after the call is refused, not read as no call" "rc=$RC"; fi
+jq -cn --arg p "$VAULT/notes/visit.md" '{session_id:"sNl",tool_name:"Read",tool_input:{file_path:($p + "\n" * 200000)}}' > "$tmp/many-ends"
+HOME="$H" "$_TIMEOUT_BIN" 15 bash "$HOOK" < "$tmp/many-ends" 2>"$tmp/err"; RC=$?; ERR=$(cat "$tmp/err")
+expect_mark sNl "200000 line ends after a path do not hide it within the check's own 15 seconds"
+mkdir -p "$H/bracket/listed"; : > "$H/bracket/["
+printf '%s\n' "$H/bracket/listed" >> "$H/.config/claude-glm/phi-roots"
+run "$HOOK" "$(in_folder sBra "$H/bracket" "[ -f x ] && echo y")"
+expect_mark sBra "a file named [ in a folder above a listed root marks, as before"
 
 echo "== the Codex-lane copy =="
 if cmp -s "$HOOK" "$CODEX_HOOK"; then pass "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; else fail "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; fi

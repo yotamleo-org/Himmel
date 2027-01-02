@@ -126,3 +126,12 @@ test("a computer without T3 Code says so and writes nothing", () => {
   expect(collectTicketUse(none, Infinity, NOW).state).toBe("nostore");
   expect(readTicketUse(none)).toBeNull();
 });
+
+test("a store that cannot be read is an error, never a computer without T3 Code", () => {
+  const { env } = station({});
+  const broken = { ...env, T3CODE_HOME: join(env.HOME, "broken") };
+  mkdirSync(join(broken.T3CODE_HOME, "userdata"), { recursive: true });
+  writeFileSync(join(broken.T3CODE_HOME, "userdata", "statev2.sqlite"), "not a database");
+  expect(() => collectTicketUse(broken, Infinity, NOW)).toThrow("could not be read");
+  expect(readTicketUse(broken)).toBeNull();
+});

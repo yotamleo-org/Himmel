@@ -3,12 +3,21 @@
 
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work/adopt/pchome and the rest
 set -euo pipefail
+part=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b) part="$2" ;;
+    *) echo "test-adopt-features.sh: --part takes a or b" >&2; exit 1 ;;
+  esac
+  shift 2
+fi
 
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
 
 
+if [ "$part" = a ]; then
 crtarget1="$work/cr2771-foreign"; crbin1="$work/cr2771-foreign-bin"
 mkdir -p "$crtarget1" "$crbin1"
 HOME="$pchome" git -C "$crtarget1" init -q
@@ -163,7 +172,9 @@ grepq "$out" 'core.hooksPath' \
 dir_is_empty "$croutside11" \
   || fail "CR4 dotdot-symlink-escape: a hook was written through the re-exposed symlink into the outside dir"
 echo "ok: CR4 dotdot-symlink-escape refuses a hooksPath whose ../ fold re-exposes a symlink out of the target"
+fi
 
+if [ "$part" = b ]; then
 crprimary12="$work/cr2771r5-worktree-primary"; crwt12="$work/cr2771r5-worktree-wt"
 crbin12="$work/cr2771r5-worktree-bin"
 mkdir -p "$crprimary12" "$crbin12"
@@ -372,5 +383,6 @@ oj_run with --with-qmd --with-jira
 grepq "$oj_out" -F 'Wiring qmd search' || fail "core opt-in: --with-qmd did not wire qmd: $oj_out"
 grepq "$oj_out" -F 'Building jira CLI' || fail "core opt-in: --with-jira did not build the jira CLI: $oj_out"
 echo "ok: --with-qmd and --with-jira run the qmd and jira steps"
+fi
 
 echo "PASS"
