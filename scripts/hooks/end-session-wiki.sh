@@ -347,7 +347,7 @@ done
 
 t3_job_reads_it() {
     local starter main list="$HOME/.himmel/state/t3-session-notes/covered"
-    [ -f "$list" ] && [ -n "$(find "$list" -mmin -60)" ] || return 1
+    [ -f "$list" ] && [ -r "$list" ] && [ -n "$(find "$list" -mmin -60)" ] || return 1
     if [ "${CLAUDE_CODE_ENTRYPOINT:-}" != t3-code ]; then
         [ -r "$TRANSCRIPT_PATH" ] || return 1
         starter="$(head -n 1 "$TRANSCRIPT_PATH" | jq -Rr 'fromjson? | .payload?.originator? // empty')"
