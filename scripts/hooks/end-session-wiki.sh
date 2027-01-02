@@ -666,6 +666,7 @@ _SN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-note.sh"
 
 WORKTREE_ABS="${SESSION_CWD//\\//}"
 
+SCAN_SAID="$(mktemp -t end-session-scan.XXXXXX)" || SCAN_SAID=""
 MARKDOWN="$(
     REPO_NAME="$REPO_NAME" \
     BRANCH="$BRANCH" \
@@ -681,8 +682,18 @@ MARKDOWN="$(
     TRANSCRIPT_READABLE="$TRANSCRIPT_READABLE" \
     KEPT_COMMANDS="$KEPT_COMMANDS" \
     NOTE_VAULT="$VAULT_ROOT" \
-    render_session_note
-)" || { MARKDOWN=""; log_msg "ERROR: the report of the secret scan cannot be read"; }
+    render_session_note 2>"${SCAN_SAID:-/dev/null}"
+)" || {
+    case "$?" in
+        4) NOT_SAVED="the report of the secret scan cannot be read" ;;
+        5) NOT_SAVED="the check for folders to leave out failed" ;;
+        *) NOT_SAVED="the secret scan by gitleaks failed"; command -v gitleaks >/dev/null || NOT_SAVED="gitleaks is not installed, so the secret scan did not run"
+            [ -n "$SCAN_SAID" ] && grep -q "unable to load gitleaks config" "$SCAN_SAID" && log_msg "gitleaks cannot load its rules file" ;;
+    esac
+    MARKDOWN=""
+    log_msg "ERROR: $NOT_SAVED"
+}
+[ -z "$SCAN_SAID" ] || rm -f "$SCAN_SAID"
 
 if [ "$CFG_DRY_RUN" = "true" ]; then
     RENDERED_LEN=${#MARKDOWN}
@@ -707,7 +718,7 @@ if [ -n "$MARKDOWN" ] && write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
     rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
 else
     [ -z "$MARKDOWN" ] || log_msg "ERROR: local fs write failed: $ABS_PATH"
-    printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "$ABS_PATH" "$LOG_PATH" >&2
+    printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "${NOT_SAVED:-$ABS_PATH}" "$LOG_PATH" >&2
     _esw_release_early "$SESSION_ID"
 fi
 HOOK_OK=1
