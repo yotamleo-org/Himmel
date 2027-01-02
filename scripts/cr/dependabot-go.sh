@@ -60,7 +60,7 @@ fi
 # shellcheck source=scripts/lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$ANCHOR/scripts/lib/git-clean.sh" 2>/dev/null && git_env_scrub
-common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty fails closed on the next line
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
 [ -n "$common" ] || { echo "dependabot-go: not in a git repo, so there is no CR ledger" >&2; exit 2; }
 
 sweep_one() {
@@ -74,7 +74,7 @@ sweep_one() {
         base=$(sweep_base "$pr")
     fi
     bash "$0" "$pr" "$sha" --check || { skip "not a dependency-only Dependabot PR at $sha"; return 1; }
-    state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid)"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
+    state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid)"' 2>/dev/null) || state=""
     [ "$state" = "CLEAN $sha" ] || { skip "GitHub reports '${state:-unreadable}', not CLEAN at $sha"; return 1; }
     buckets=$("$GH" pr checks "$pr" --required --json bucket --jq '.[].bucket' 2>/dev/null) || { skip "a required check is not pass"; return 1; }
     if [ -z "$buckets" ] || grep -qvx pass <<<"$buckets"; then
@@ -88,7 +88,7 @@ sweep_one() {
             printf 'Rule GO only if the diff is a plain version bump: changed versions, hashes, integrity and resolved URLs on the same registry. Rule NO-GO for a new or changed install script or lifecycle hook, a git, URL, file or tarball dependency, a new registry or index URL, a new package that is not a transitive of the bumped one, or anything you cannot account for.\n\n'
             "$GH" pr diff "$pr" 2>/dev/null || echo "DIFF-UNREADABLE"
         } > "$q"
-        now=$("$GH" pr view "$pr" --json headRefOid 2>/dev/null | jq -r '.headRefOid // empty' 2>/dev/null) || now=""  # swallow-ok: empty fails the equality below
+        now=$("$GH" pr view "$pr" --json headRefOid 2>/dev/null | jq -r '.headRefOid // empty' 2>/dev/null) || now=""
         [ "$now" = "$sha" ] || { rm -f "$q"; skip "the head moved to '${now:-unknown}' while its diff was read"; return 1; }
         if grep -qx DIFF-UNREADABLE "$q" || [ "$(wc -c < "$q")" -gt 60000 ]; then
             rm -f "$q"; skip "the diff is unreadable or too big for one judge question"; return 1
@@ -108,7 +108,7 @@ sweep_one() {
         rm -f "$q"
     fi
     bash "$0" "$pr" "$sha" --judge "$qid" || { skip "no dependabot-go row (judge $qid)"; return 1; }
-    row=$(jq -cR --arg h "$sha" --argjson p "$pr" 'fromjson? | select(.kind == "dependabot-go" and .head == $h and .pr == $p and .status == "ok")' "$common/cr-critic-scores.jsonl" 2>/dev/null) || row=""  # swallow-ok: an unreadable ledger reads as no row and refuses below
+    row=$(jq -cR --arg h "$sha" --argjson p "$pr" 'fromjson? | select(.kind == "dependabot-go" and .head == $h and .pr == $p and .status == "ok")' "$common/cr-critic-scores.jsonl" 2>/dev/null) || row=""
     [ -n "$row" ] || { skip "the dependabot-go row is not in the ledger"; return 1; }
     gate=$(cr_merge_gate "$pr") || grc=$?
     [ "$grc" -eq 0 ] || { skip "the CR merge gate did not allow the merge (rc=$grc): ${gate%%$'\n'*}"; return 1; }
@@ -157,7 +157,7 @@ sweep_base() {
 sweep_other_repo() {
     local url onwo
     [ -d "$ANCHOR/scripts/handover/chief-kit" ] || return 0
-    url=$(git -C "$ANCHOR" config --local --get remote.origin.url 2>/dev/null) || url=""  # swallow-ok: an unreadable origin means not positively another repo
+    url=$(git -C "$ANCHOR" config --local --get remote.origin.url 2>/dev/null) || url=""
     url=${url%/}; url=${url%.git}
     case "$url" in
         https://github.com/*) onwo=${url#https://github.com/} ;;
@@ -185,7 +185,7 @@ if [ "$MODE" = sweep ]; then
         IC_STATE=unavailable
     fi
     if [ "$IC_STATE" != off ]; then
-        SWEEP_NWO=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || SWEEP_NWO=""  # swallow-ok: an empty nwo reads as unknown and refuses on a harness anchor
+        SWEEP_NWO=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || SWEEP_NWO=""
     fi
     list=$("$GH" pr list --author app/dependabot --state open --limit 100 --json number,headRefOid,autoMergeRequest \
         --jq '.[] | "\(.number) \(.headRefOid) \(.autoMergeRequest != null)"' 2>/dev/null) || { echo "dependabot-go sweep: cannot list the open Dependabot PRs" >&2; exit 2; }
@@ -200,20 +200,20 @@ EOF
     exit 0
 fi
 
-pr_json=$("$GH" pr view "$PR" --json author,headRefName,headRefOid,state,changedFiles 2>/dev/null) || refuse "cannot read PR #$PR"  # swallow-ok: rc is checked, an unreadable PR refuses
-author=$(printf '%s' "$pr_json" | jq -r '.author.login // empty' 2>/dev/null) || author=""  # swallow-ok: empty fails the author check
+pr_json=$("$GH" pr view "$PR" --json author,headRefName,headRefOid,state,changedFiles 2>/dev/null) || refuse "cannot read PR #$PR"
+author=$(printf '%s' "$pr_json" | jq -r '.author.login // empty' 2>/dev/null) || author=""
 [ "$author" = app/dependabot ] || refuse "PR #$PR is authored by '${author:-unknown}', not app/dependabot - a human PR goes through the review panel"
-[ "$(printf '%s' "$pr_json" | jq -r '.state // empty' 2>/dev/null)" = OPEN ] || refuse "PR #$PR is not open"  # swallow-ok: an unreadable state fails the equality
-[ "$(printf '%s' "$pr_json" | jq -r '.headRefOid // empty' 2>/dev/null)" = "$SHA" ] || refuse "PR #$PR's head is not $SHA (a GO is for one head)"  # swallow-ok: an unreadable head fails the equality
-BRANCH=$(printf '%s' "$pr_json" | jq -r '.headRefName // empty' 2>/dev/null) || BRANCH=""  # swallow-ok: empty fails closed below
+[ "$(printf '%s' "$pr_json" | jq -r '.state // empty' 2>/dev/null)" = OPEN ] || refuse "PR #$PR is not open"
+[ "$(printf '%s' "$pr_json" | jq -r '.headRefOid // empty' 2>/dev/null)" = "$SHA" ] || refuse "PR #$PR's head is not $SHA (a GO is for one head)"
+BRANCH=$(printf '%s' "$pr_json" | jq -r '.headRefName // empty' 2>/dev/null) || BRANCH=""
 case "$BRANCH" in
     ''|*[\"\\]*|*[[:cntrl:]]*) refuse "the head branch '$BRANCH' cannot be written into a ledger row" ;;
 esac
-want=$(printf '%s' "$pr_json" | jq -r '.changedFiles // empty' 2>/dev/null) || want=""  # swallow-ok: empty fails the count check
-nwo=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || nwo=""  # swallow-ok: empty fails closed on the next line
+want=$(printf '%s' "$pr_json" | jq -r '.changedFiles // empty' 2>/dev/null) || want=""
+nwo=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || nwo=""
 [ -n "$nwo" ] || refuse "cannot resolve the repository"
-files=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || refuse "cannot read PR #$PR's files"  # swallow-ok: rc is checked, an unreadable list refuses
-prev=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].previous_filename // empty' 2>/dev/null) || refuse "cannot read PR #$PR's renamed paths"  # swallow-ok: rc is checked, an unreadable list refuses
+files=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || refuse "cannot read PR #$PR's files"
+prev=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].previous_filename // empty' 2>/dev/null) || refuse "cannot read PR #$PR's renamed paths"
 [ -n "$files" ] || refuse "PR #$PR lists no changed files"
 case "$want" in ''|*[!0-9]*) refuse "PR #$PR reports no changedFiles count" ;; esac
 [ "$(printf '%s\n' "$files" | sort -u | wc -l | tr -d ' ')" -ge "$want" ] || refuse "the file list is shorter than the $want changed files (truncated)"
@@ -229,12 +229,12 @@ ROOT=""
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
 if . "$ANCHOR/scripts/lib/handover-path.sh" 2>/dev/null; then
-    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || ROOT=""  # swallow-ok: empty ROOT fails closed on the next line
+    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || ROOT=""
 fi
 [ -n "$ROOT" ] || refuse "cannot resolve the handover root to read judge $QID's verdict"
 why=$(go_trust_verdict "$ROOT" "$QID" "$SHA" "$ANCHOR" "$PR") || refuse "judge $QID has no signed GO for this head: $why"
 
-now=$("$GH" pr view "$PR" --json headRefOid 2>/dev/null | jq -r '.headRefOid // empty' 2>/dev/null) || now=""  # swallow-ok: empty fails the equality below
+now=$("$GH" pr view "$PR" --json headRefOid 2>/dev/null | jq -r '.headRefOid // empty' 2>/dev/null) || now=""
 [ "$now" = "$SHA" ] || refuse "PR #$PR's head moved to '${now:-unknown}' while its files were read"
 
 env -u CR_LEDGER bash "$HERE/ledger-append.sh" dependabot-go --branch "$BRANCH" --head "$SHA" --source "judge:$QID" --pr "$PR" >/dev/null || exit 2

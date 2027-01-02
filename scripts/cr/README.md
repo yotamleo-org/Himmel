@@ -66,15 +66,22 @@ version GitHub is pinned to, over the changed files and the ones that load them:
 Without an answer of ShellCheck there is no upload, and the check says what it waits for.
 
 Then it asks for a rented machine for the tests of the touched piece.
-`scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a
-suite that takes longer than 60 seconds and is not itself changed, it says so and leaves the tests to GitHub, where
-they run on the pull request. Tests that the change touches start first, then the shortest, so the end of the time leaves out as few as possible.
+`scripts/ci/pick-tests.sh` chooses them. Tests that the change touches start first, then the shortest, so the end of the time leaves out as few as possible.
+When they do not run there, the reason decides, and the last line names it:
+
+- GitHub runs them, and the upload passes: a suite that takes longer than 60 seconds and is not
+  itself changed, a change no rented machine may take, no start or no money left, or no rented
+  machine in the settings. With no start or no money left, say so in the pull request in one line,
+  and ask reader and judge when the tests on GitHub are green.
+- Every machine is busy: the check waits and asks again every minute.
+- Everything else is refused with what clears it: changed or loose files in the copy of Himmel in
+  use, a copy on an unpublished commit, a run that broke off.
 
 The last line says `GREEN` when every chosen test ran and passed, and `UPLOAD
 ALLOWED, TESTS NOT RUN` or `SOME TESTS NOT RUN` when GitHub has to run them.
 A rented machine may take a change of guard or trust files only after the push. Then the last line
 says `UPLOAD ALLOWED FOR THE BRANCH ALONE`: push the branch, open no pull request (a branch alone
-starts no checks), and run the check again.
+starts no checks), and run the check again. Until then the pull request cannot be opened.
 
 A green check writes a record for this exact commit. The push hook asks for it, and
 opening the pull request also needs the same title and text. After a new commit, run the

@@ -19,12 +19,12 @@ record_refusal() {
         command -v jq >/dev/null 2>&1 || exit 0
         title="$3"
         if [ -z "$title" ]; then
-            title=$(jq -r '[.tool_input // {} | .. | objects | .title? | strings] | first // ""' <<<"$input" 2>/dev/null) || title="" # swallow-ok: a title that cannot be read is an empty field
+            title=$(jq -r '[.tool_input // {} | .. | objects | .title? | strings] | first // ""' <<<"$input" 2>/dev/null) || title=""
         fi
         cap() { printf '%s' "$(redact "$1")" | tr '\n\r' '  ' | cut -c1-200; }
         mkdir -p "$(dirname "$REFUSALS")" || exit 0
         [ ! -e "$REFUSALS" ] || [ -f "$REFUSALS" ] || exit 0
-        host=$(hostname 2>/dev/null || uname -n 2>/dev/null || echo unknown) # swallow-ok: the host is a label, unknown stands in
+        host=$(hostname 2>/dev/null || uname -n 2>/dev/null || echo unknown)
         jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "$host" \
             --arg rule "$1" --arg instance "$(cap "$2")" --arg title "$(cap "$title")" \
             '{v:1, ts:$ts, host:$host, source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >>"$REFUSALS"
@@ -39,7 +39,7 @@ record_old_send() {
         cap() { printf '%s' "$(redact "$1")" | tr '\n\r' '  ' | cut -c1-200; }
         mkdir -p "$(dirname "$REFUSALS")" || exit 0
         [ ! -e "$REFUSALS" ] || [ -f "$REFUSALS" ] || exit 0
-        host=$(hostname 2>/dev/null || uname -n 2>/dev/null || echo unknown) # swallow-ok: the host is a label, unknown stands in
+        host=$(hostname 2>/dev/null || uname -n 2>/dev/null || echo unknown)
         jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "$host" \
             --arg rule "$1" --arg answer "$2" --arg title "$(cap "$3")" --arg reason "$(cap "$4")" \
             '{v:1, ts:$ts, host:$host, source:"guard-t3-thread-tools", kind:"old-thread", guard:"guard-t3-thread-tools", rule:$rule, answer:$answer, title:$title, reason:$reason}' >>"$REFUSALS"
@@ -52,7 +52,7 @@ judge_old_send() {
     case "$old_send" in '{"rule": "'*) ;; *) return 0 ;; esac
     rule="${old_send#*: \"}"
     rule="old-thread-${rule%%\"*}"
-    title=$(jq -r '.title' <<<"$old_send" 2>/dev/null) || title="" # swallow-ok: a title that cannot be read is an empty field
+    title=$(jq -r '.title' <<<"$old_send" 2>/dev/null) || title=""
     reason=$(jq -r '.reason // ""' <<<"$old_send" 2>/dev/null) || reason="" # swallow-ok: no readable reason counts as none
     if [ -n "$reason" ]; then
         record_old_send "$rule" passed "$title" "$reason"
@@ -88,12 +88,11 @@ refuse() {
 }
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF by design
+IFS= read -r -d '' input 2>/dev/null || true
 
 command -v jq >/dev/null 2>&1 \
     || refuse "a T3 tool call" "jq is not on PATH, so the tool input cannot be checked for a provider instance or a chief title." no-jq
 
-# swallow-ok: a failed parse refuses on the next line
 tool=$(jq -er '.tool_name | strings' <<<"$input" 2>/dev/null) \
     || refuse "a T3 tool call" "The hook input is not JSON with a string tool_name, so it cannot be checked." bad-payload
 T3_TOOL_PREFIXES="mcp__t3-code__ mcp__t3_code__ mcp__t3_code_direct__"
@@ -231,7 +230,7 @@ if [ "$agy_role" = chief ] && jq -e --arg t "$t3_tool" '
 fi
 
 LANES_JSON="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/lanes.json"
-agy_models=$(jq -c '[.lanes[]? | select(.id | startswith("antigravity-t3")) | .models[]?.id] as $a | [.lanes[]? | select(.id | startswith("antigravity-t3") | not) | .models[]?.id] as $o | $a - $o' "$LANES_JSON" 2>/dev/null) || agy_models='[]' # swallow-ok: an unreadable lane table leaves only the gemini- prefix test
+agy_models=$(jq -c '[.lanes[]? | select(.id | startswith("antigravity-t3")) | .models[]?.id] as $a | [.lanes[]? | select(.id | startswith("antigravity-t3") | not) | .models[]?.id] as $o | $a - $o' "$LANES_JSON" 2>/dev/null) || agy_models='[]'
 driver_only=$(jq -r --arg t "$t3_tool" --arg role "$agy_role" --argjson models "$agy_models" '
     def named: ((.instanceId // .providerInstanceId) | type == "string" and length > 0);
     .tool_input as $in
@@ -259,7 +258,7 @@ caller_session() {
     [ "$maint_checked" = 0 ] || return 0
     maint_checked=1
     if [ -n "${HIMMEL_MAINTAINER_ACTION:-}" ]; then maint_route="env"; return 0; fi
-    caller_sid=$(jq -r '.session_id | strings' <<<"$input" 2>/dev/null) || caller_sid="" # swallow-ok: no session id means not a maintainer session by the DB route
+    caller_sid=$(jq -r '.session_id | strings' <<<"$input" 2>/dev/null) || caller_sid=""
     t3m_id_wellformed "$caller_sid" || return 0
     inst=$(t3m_session_instance "$caller_sid"); rc=$?
     if [ "$rc" = 3 ]; then return 0; fi
@@ -294,8 +293,8 @@ chief_verified() {
 
 linked_gate() {
     local env shown said why head="a thread whose instance cannot be told" rule=thread-instance-unknown
-    env=$(jq -r '.tool_input.environmentId | strings | select(test("\\A[!-~]*\\z"))' <<<"$input" 2>/dev/null) || env="" # swallow-ok: an undecodable id has no entry
-    shown=$(jq -ac '.tool_input.environmentId' <<<"$input" 2>/dev/null | cut -c1-200) # swallow-ok: only shown in the refusal
+    env=$(jq -r '.tool_input.environmentId | strings | select(test("\\A[!-~]*\\z"))' <<<"$input" 2>/dev/null) || env=""
+    shown=$(jq -ac '.tool_input.environmentId' <<<"$input" 2>/dev/null | cut -c1-200)
     if [ "$t3_tool" != t3_thread_send ]; then said=local
     elif ! chief_verified; then said=not-chief
     else said=$(t3m_ask_linked "$env" "$@"); fi
@@ -323,8 +322,8 @@ case "$t3_tool" in
 esac
 if [ "$self_tool" = 1 ] && ! jq -e '.tool_input | type == "object" and .threadId == null' <<<"$input" >/dev/null 2>&1; then self_tool=0; fi
 case "$t3_tool" in
-    schedule_task) sched_raw=$(jq -c '.tool_input | objects | .scheduledTaskId | select(. != null and . != "")' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
-    run_scheduled_task_now) sched_raw=$(jq -c '.tool_input | objects | .taskId // empty' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
+    schedule_task) sched_raw=$(jq -c '.tool_input | objects | .scheduledTaskId | select(. != null and . != "")' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;;
+    run_scheduled_task_now) sched_raw=$(jq -c '.tool_input | objects | .taskId // empty' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;;
 esac
 thread_ids="" own_env="" linked_ids=()
 if [ "$thread_exempt" = 0 ]; then
@@ -392,8 +391,8 @@ if [ "$needs_lib" = 1 ]; then
                 | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""
             # shellcheck source=scripts/lib/handover-path.sh
             # shellcheck disable=SC1091
-            work_root=$(. "$guard_dir/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$guard_dir/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
-            work_scope=$(go_verdict_scope "$guard_dir/../.." 2>/dev/null) || work_scope=""  # swallow-ok: an empty scope refuses below
+            work_root=$(. "$guard_dir/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$guard_dir/../.." 2>/dev/null) || work_root=""
+            work_scope=$(go_verdict_scope "$guard_dir/../.." 2>/dev/null) || work_scope=""
             held=""
             if [ -z "$work" ] || [ -z "$work_root" ] || [ -z "$work_scope" ] \
                 || ! held=$(t3m_signed_work "$work_root/$work_scope" "${work%%$'\t'*}" "${work#*$'\t'}"); then
@@ -408,13 +407,13 @@ if [ "$needs_lib" = 1 ]; then
         while IFS=$'\t' read -r tkind tval; do
             [ -n "$tkind" ] || continue
             if [ "$tkind" = linked ]; then
-                tid=$(jq -rn --argjson v "$tval" '$v | strings | select(test("\\A[!-~]*\\z"))' 2>/dev/null) || tid="" # swallow-ok: an undecodable id is malformed
+                tid=$(jq -rn --argjson v "$tval" '$v | strings | select(test("\\A[!-~]*\\z"))' 2>/dev/null) || tid=""
                 linked_ids+=("$tid")
                 continue
             fi
             verdict=uncertain tinst="" found=""
             if [ "$tkind" = s ]; then
-                tid=$(jq -rn --argjson v "$tval" '$v' 2>/dev/null) || tid="" # swallow-ok: an undecodable id stays uncertain
+                tid=$(jq -rn --argjson v "$tval" '$v' 2>/dev/null) || tid=""
                 case "$t3_tool" in
                     t3_thread_send | t3_thread_send_attachments)
                         if found=$(t3m_send_lookup "$tid" <<<"$input"); then
@@ -451,8 +450,8 @@ if [ "$needs_lib" = 1 ]; then
 
     if [ -n "$sched_raw" ]; then
         sverdict=uncertain sinst=""
-        if [ "$(jq -r 'type' <<<"$sched_raw" 2>/dev/null)" = string ]; then # swallow-ok: a non-string id stays uncertain
-            sid_val=$(jq -r '.' <<<"$sched_raw" 2>/dev/null) || sid_val="" # swallow-ok: an undecodable id stays uncertain
+        if [ "$(jq -r 'type' <<<"$sched_raw" 2>/dev/null)" = string ]; then
+            sid_val=$(jq -r '.' <<<"$sched_raw" 2>/dev/null) || sid_val=""
             if t3m_id_wellformed "$sid_val" && sinst=$(t3m_schedule_instance "$sid_val"); then
                 t3m_instance_is_maintainer "$sinst"; vr=$?
                 case "$vr" in 0) sverdict=maintainer ;; 1) sverdict=pass ;; esac
@@ -582,7 +581,7 @@ bad_instances="" bad_titles="" bad_rules="" bad_ids="" bad_title_vals=""
 note_rule() { bad_rules="$bad_rules$1"$'\n'; }
 note_id() {
     local d
-    d=$(jq -rn --argjson v "$1" '$v | if type == "string" then . else tojson end' 2>/dev/null) || d="" # swallow-ok: an id that cannot be decoded is left out of the row only
+    d=$(jq -rn --argjson v "$1" '$v | if type == "string" then . else tojson end' 2>/dev/null) || d=""
     bad_ids="$bad_ids${bad_ids:+,}$d"
 }
 while IFS= read -r line; do
@@ -658,7 +657,7 @@ while IFS= read -r line; do
             ;;
         title$'\t'*)
             bad_titles="$bad_titles  ${line#title$'\t'}"$'\n'
-            t=$(jq -rn --argjson v "${line#title$'\t'}" '$v' 2>/dev/null) || t="" # swallow-ok: a title that cannot be decoded is left out of the row only
+            t=$(jq -rn --argjson v "${line#title$'\t'}" '$v' 2>/dev/null) || t=""
             bad_title_vals="$bad_title_vals${bad_title_vals:+, }$t"
             ;;
     esac

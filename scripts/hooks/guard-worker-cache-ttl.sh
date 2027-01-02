@@ -53,7 +53,7 @@ payload=""
 IFS= read -r -t 5 -d '' payload
 [ -n "$payload" ] || exit 0
 
-fields="$(printf '%s' "$payload" | jq -r '[(.stop_hook_active == true | tostring), (.session_id // ""), (.transcript_path // ""), (.cwd // "")] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: junk payload fails open (allow)
+fields="$(printf '%s' "$payload" | jq -r '[(.stop_hook_active == true | tostring), (.session_id // ""), (.transcript_path // ""), (.cwd // "")] | @tsv' 2>/dev/null)" || exit 0
 IFS='	' read -r stop_active session_id transcript session_cwd <<EOF
 $fields
 EOF
@@ -65,7 +65,7 @@ EOF
 if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../lib/handover-path.sh
 . "$HERE/../lib/handover-path.sh" 2>/dev/null || exit 0
-root="$(handover_root 2>/dev/null)" || exit 0  # swallow-ok: no handover root fails open (allow)
+root="$(handover_root 2>/dev/null)" || exit 0
 [ -n "$root" ] && [ -d "$root/.locks/queue" ] || exit 0
 
 digest_of() {
@@ -160,12 +160,12 @@ check_ci="scripts/check-ci.sh"
 if [ -n "$session_cwd" ] && [ -d "$session_cwd" ] && { [ -r "$HERE/../lib/git-clean.sh" ] && . "$HERE/../lib/git-clean.sh"; } 2>/dev/null; then
     anchor="${HIMMEL_REPO:-}"
     case "$anchor" in /*) ;; *)
-        anchor="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && anchor="$(dirname "$anchor")" || anchor="" ;; # swallow-ok: no anchor keeps the relative form
+        anchor="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && anchor="$(dirname "$anchor")" || anchor="" ;;
     esac
     if [ -n "$anchor" ] && [ -d "$anchor" ]; then
-        cwd_common="$(git_clean -C "$session_cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || cwd_common="" # swallow-ok: not a git repo is not a himmel checkout
-        anchor_common="$(git_clean -C "$anchor" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || anchor_common="" # swallow-ok: an unresolvable anchor compares unequal
-        cwd_prefix="$(git_clean -C "$session_cwd" rev-parse --show-prefix 2>/dev/null)" || cwd_prefix="." # swallow-ok: an unreadable prefix counts as below the root
+        cwd_common="$(git_clean -C "$session_cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || cwd_common=""
+        anchor_common="$(git_clean -C "$anchor" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || anchor_common=""
+        cwd_prefix="$(git_clean -C "$session_cwd" rev-parse --show-prefix 2>/dev/null)" || cwd_prefix="."
         if [ -z "$cwd_common" ] || [ "$cwd_common" != "$anchor_common" ] || [ -n "$cwd_prefix" ]; then
             check_ci="$anchor/scripts/check-ci.sh"
         fi

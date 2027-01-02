@@ -12,7 +12,7 @@ payload=""
 IFS= read -r -t 5 -d '' payload
 [ -n "$payload" ] || exit 0
 
-reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty' 2>/dev/null)" || exit 0  # swallow-ok: junk payload holds no ask
+reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty')" || { echo "stop-chief-ask-mirror.sh: the reply could not be read, a question in it is not sent on" >&2; exit 0; }
 [ -n "$reply" ] || exit 0
 grep -Eq '^[[:blank:]]*((([0-9]+[.)])|-|\*|•)[[:blank:]]*)?Needs you:' <<<"$reply" || exit 0
 

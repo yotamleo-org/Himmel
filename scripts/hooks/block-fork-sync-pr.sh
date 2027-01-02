@@ -43,7 +43,7 @@ set -uo pipefail
 [ "${FORK_SYNC_PR_OK:-0}" = "1" ] && exit 0
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read hits EOF on every payload; an empty one misses the prefilter and is allowed
+IFS= read -r -d '' input 2>/dev/null || true
 
 case "$input" in
     *gh*pr*create*) ;;

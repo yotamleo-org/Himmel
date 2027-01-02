@@ -54,7 +54,7 @@ esac
 command -v jq >/dev/null 2>&1 || emit_deny "guard-chief-kill: DENIED - jq is not installed, so this chief command cannot be read.
 $ROUTES"
 
-IFS= read -r -d '' input || true # swallow-ok: read -d "" returns 1 at EOF by design
+IFS= read -r -d '' input || true
 [ -n "$input" ] || emit_deny "guard-chief-kill: DENIED - the hook payload is empty.
 $ROUTES"
 if ! result=$(printf '%s' "$input" | jq -r '(.tool_name // ""), (.tool_input.command // "")' 2>/dev/null); then
@@ -115,7 +115,7 @@ count_sub() {
 load_claudes() {
     [ -z "$CLAUDES_STATE" ] || return 0
     local rc=0
-    CLAUDES=$(claude_sessions 2>/dev/null) || rc=$? # swallow-ok: the rc is read next
+    CLAUDES=$(claude_sessions 2>/dev/null) || rc=$?
     if [ "$rc" != 0 ]; then
         CLAUDES_STATE=failed
         refuse "the list of live claude sessions could not be read completely (claude_sessions returned $rc), so no pid can be cleared"

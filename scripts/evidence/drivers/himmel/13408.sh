@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The VM scripts know himmel-or-1 on ssh port 2239 and leave an unregistered name unknown; the ticket check warns on a Proof line that asks for a Claude sign-in on a test machine, quotes it and still accepts the draft, and says nothing about a sign-in on no test machine.
 # verify: feature
-# mutate: marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs::  return lines.flatMap((l) => l.split
+# mutate: marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs::  return (asking.find(
 # not-shown: the VM itself (https://www.virtualbox.org/manual/ch08.html#vboxmanage-clonevm), an ssh connection or a model start on it, and the real Jira create, where the same body rules run before the issue is filed (https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/)
 set -u
 

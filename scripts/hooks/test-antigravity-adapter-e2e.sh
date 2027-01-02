@@ -578,7 +578,8 @@ run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
 
 mkdir -p "$TMP/stop-vault"
-stop_payload="$(jq -c --arg cwd "$WT_REPO" --arg tr "$HOOKS/testdata/transcripts/antigravity-steps.jsonl" \
+sed 's/T00:00:03Z/T00:02:00Z/' "$HOOKS/testdata/transcripts/antigravity-steps.jsonl" > "$TMP/stop-transcript.jsonl"
+stop_payload="$(jq -c --arg cwd "$WT_REPO" --arg tr "$TMP/stop-transcript.jsonl" \
     '.cwd = $cwd | .transcriptPath = $tr' "$FIX/stop.json")"
 run_adapter "$stop_payload" LUNA_VAULT_PATH="$TMP/stop-vault" OBSIDIAN_API_KEY="" \
     HIMMEL_API_LANE=off CLAUDE_END_SESSION_WIKI=1 >"$TMP/last.out"; rc_stop=$?
