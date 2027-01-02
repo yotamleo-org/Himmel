@@ -1822,15 +1822,6 @@ else [.. | select(type == "object" and .Type? == "ForClause")] as $fs
              or (rs_shaped($n) | not) then null
           elif ($fs[0].Loop.Items | length) > $cap then "over"
           else rs_unroll end end end'
-rs_tmo() {
-    local tb
-    case "${BASH_SOURCE[0]}" in
-        */*) tb=${BASH_SOURCE[0]%/*}/../lib/timeout-bin.sh ;;
-        *) tb=../lib/timeout-bin.sh ;;
-    esac
-    # shellcheck source=../lib/timeout-bin.sh
-    tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
-}
 rs_unroll() {
     local mode=$1 cap=$RS_UNROLL_CAP max=4096 tmo tree out back
     RS_UNROLLED='' RS_UNROLL_WHY=''
@@ -1855,6 +1846,16 @@ rs_unroll() {
         RS_UNROLL_WHY='the loop written out per item does not parse back to itself'
         return 1
     fi
+}
+
+rs_tmo() {
+    local tb
+    case "${BASH_SOURCE[0]}" in
+        */*) tb=${BASH_SOURCE[0]%/*}/../lib/timeout-bin.sh ;;
+        *) tb=../lib/timeout-bin.sh ;;
+    esac
+    # shellcheck source=../lib/timeout-bin.sh
+    tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
 }
 
 rs_fill() {
