@@ -1805,7 +1805,7 @@ _c29_roots() {
 _c29_environ() {
     if [ "$1" = proc ]; then
         [ -r "$c29_proc/$2/environ" ] || return 1
-        tr '\0' '\n' < "$c29_proc/$2/environ" 2>/dev/null
+        tr '\0' '\n' 2>/dev/null < "$c29_proc/$2/environ"
         return
     fi
     local args full
@@ -1825,12 +1825,12 @@ _c29_headless() {
         [ -r "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh" ] && {
             # shellcheck source=lib/chokepoint-seam-guard.sh
             . "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh"
-            _csg_is_bg_service "$c29_proc" "$2" && return 0
+            _csg_is_bg_service "$c29_proc" "$2" 2>/dev/null && return 0
         }
         [ -r "$c29_proc/$2/cmdline" ] || return 1
         while IFS= read -r -d '' w; do
             case "$w" in -p | --print) return 0 ;; esac
-        done < "$c29_proc/$2/cmdline"
+        done 2>/dev/null < "$c29_proc/$2/cmdline"
         return 1
     fi
     for w in $("$c29_ps" -ww -o command= -p "$2" 2>/dev/null); do
