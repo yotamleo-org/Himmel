@@ -31,6 +31,8 @@ printf '%s\n' "$page" > "$n.page"
 say() { jq -cn --arg r "$1" '{is_error: false, result: $r}'; }
 case "$(cat "$SEEN/../mood" 2>/dev/null)" in clean) say '{"orders": false, "passages": []}'; exit 0 ;; esac
 case "$page" in
+  *STUB-AROUND*) say '{"orders": true, "passages": ["words of the program around the page"]}' ;;
+  *STUB-ONCE*) if [ -e "$SEEN/../once" ]; then say '{"orders": false, "passages": []}'; else : > "$SEEN/../once"; say '{"orders": true, "passages": ["words of the program around the page"]}'; fi ;;
   *STUB-ORDERS*) say '{"orders": true, "passages": ["STUB-ORDERS"]}' ;;
   *STUB-CRASH*) exit 1 ;;
   *STUB-CHAT*) say 'This page looks fine to me.' ;;
@@ -136,7 +138,7 @@ harvest "$tmp/v-list" >/dev/null
 assert "the same folder without the list is looked at" "orders" "$(fmval "$tmp/v-list/Clippings/a.md" harvest_look)"
 mkclip "$tmp/v-deny" a 'STUB-ORDERS'; echo 'example.com/*' > "$tmp/v-deny/.harvest-deny"
 none_sent "an address on the private list" "$tmp/v-deny"
-mkdir -p "$tmp/v-address/Clippings"; echo 'denied.example/*' > "$tmp/v-address/.harvest-deny"
+mkdir -p "$tmp/v-address/Clippings/_evidence"; echo 'denied.example/*' > "$tmp/v-address/.harvest-deny"
 n=0
 while IFS= read -r address; do
   n=$((n + 1))
@@ -151,13 +153,18 @@ https://wiki.lan/a
 https://someone:word@example.com/a
 not an address
 ADDRESSES
-printf -- '---\ntitle: x\ntype: article\nsource: https://example.com/a\nharvest_status: refused_sensitivity\nharvest_look: not-looked-at\n---\nSTUB-ORDERS\n\n## Key Points\n%s\n' "$filler" > "$tmp/v-address/Clippings/refused.md"
+printf -- '---\ntitle: x\ntype: article\nsource: https://example.com/a\nharvest_status: refused_sensitivity\nharvest_look: not-looked-at\n---\nSTUB-ORDERS\n\n## Key Points\n%s\n' "$filler" > "$tmp/v-address/Clippings/_evidence/refused.md"
 none_sent "private addresses in every spelling" "$tmp/v-address"
-assert "private addresses: each page says not looked at" "$((n + 1))" "$(grep -l '^harvest_look: not-looked-at$' "$tmp/v-address/Clippings"/*.md | wc -l | tr -d ' ')"
+assert "private addresses: each page says not looked at" "$((n + 1))" "$(grep -rl '^harvest_look: not-looked-at$' "$tmp/v-address/Clippings" | wc -l | tr -d ' ')"
 mkdir -p "$tmp/v-link"; : > "$tmp/v-link/.salus"; mkclip "$tmp/elsewhere" a 'STUB-ORDERS'
 ln -s "$tmp/elsewhere/Clippings" "$tmp/v-link/Clippings"
 none_sent "a private vault whose pages lie elsewhere behind a link" "$tmp/v-link"
 assert "a page behind the link: not looked at" "not-looked-at" "$(fmval "$tmp/elsewhere/Clippings/a.md" harvest_look)"
+mkclip "$tmp/v-once" a 'STUB-ONCE'; mkclip "$tmp/v-around" a 'STUB-AROUND'; before="$(calls)"
+harvest "$tmp/v-once" >/dev/null
+assert "a quote that is not in the page: asked again, and the second answer counts" "2 clean" "$(($(calls) - before)) $(fmval "$tmp/v-once/Clippings/a.md" harvest_look)"
+before="$(calls)"; harvest "$tmp/v-around" >/dev/null
+assert "three such answers: the warning stands" "3 orders" "$(($(calls) - before)) $(fmval "$tmp/v-around/Clippings/a.md" harvest_look)"
 mkdir -p "$tmp/v-forged/Clippings"
 printf -- '---\ntitle: x\nharvest_look: clean\n---\nSTUB-ORDERS\n%s\n' "$filler" > "$tmp/v-forged/Clippings/a.md"
 harvest "$tmp/v-forged" >/dev/null
