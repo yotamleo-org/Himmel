@@ -32,6 +32,7 @@ Options:
 
 Environment:
   TELEGRAM_BOT_TOKEN   bot token (default: the keyring, then $HOME/.claude/channels/telegram/.env)
+  BRIDGE_KEYRING_RETRY_S  seconds between two looks of `run` at a locked keyring (default: 15)
   BRIDGE_ROOT          pidfile/marker root (default: $HOME/.claude/handover/bridge)
   BRIDGE_LOCK_DIR      lock directory (default: $BRIDGE_ROOT)
   HIMMEL_REPO          default repo path when --repo is omitted
@@ -91,6 +92,19 @@ resolve_token() {
   local held
   held=$(bash "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN) || return 1
   printf '%s' "${held#*=}"
+}
+
+wait_for_keyring() {
+  local rc said=0
+  [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || return 0
+  while :; do
+    rc=0
+    bash "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-secrets" get --bridge --tell-unanswered TELEGRAM_BOT_TOKEN >/dev/null 2>&1 || rc=$?
+    case "$rc" in 3 | 4) ;; *) return 0 ;; esac
+    [ "$said" = 1 ] || echo "[restart-bridge] the keyring is locked or does not answer, so the bot's key cannot be read; unlock it, the bridge waits for it" >&2
+    said=1
+    sleep "${BRIDGE_KEYRING_RETRY_S:-15}"
+  done
 }
 
 hash_token() {
@@ -508,6 +522,7 @@ start_verb() {
 
 run_verb() {
   local bun_bin
+  wait_for_keyring
   acquire_lock
 
   refuse_if_launch_in_progress

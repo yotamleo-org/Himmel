@@ -895,6 +895,8 @@ printf 'TELEGRAM_BOT_TOKEN=3:named\n' >"$TMP/br-named"
 assert_eq "BR4 a file named by TELEGRAM_ENV wins over the keyring" "TELEGRAM_BOT_TOKEN=3:named|rc=0|" "$(br env TELEGRAM_ENV="$TMP/br-named" "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
 assert_eq "BR5 locked and no file: the caller can tell it from no key" "rc=4|" \
     "$(br env KSTUB_LOCKED=true "$HS" get --bridge --no-dotenv --tell-unanswered TELEGRAM_BOT_TOKEN | sed 's/^himmel-secrets:[^|]*|//')"
+assert_eq "BR5 locked, but the file has the key: it answers" "TELEGRAM_BOT_TOKEN=1:file|rc=0|" \
+    "$(br env KSTUB_LOCKED=true "$HS" get --bridge --tell-unanswered TELEGRAM_BOT_TOKEN | sed 's/^himmel-secrets:[^|]*|//')"
 got=$(br "$HS" import-env --bridge)
 assert_eq "BR6 a different value in the keyring is kept and named" "1|1:kept|2:file" \
     "$(printf '%s' "$got" | grep -c 'held TELEGRAM_BOT_TOKEN')|$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_MONITOR_BOT_TOKEN)"
