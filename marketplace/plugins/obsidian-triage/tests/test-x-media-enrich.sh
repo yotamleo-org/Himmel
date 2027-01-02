@@ -606,6 +606,7 @@ $VIDEO_MEDIA
 EOF
 sed 's/^type: tweet$/type: tweet\nx_media_pending: true\nmedia_enrichment_status: failed/; s/1004/1006/; s/graduated/waiting/' \
     "$VD/Clippings/_done/2026-05/graduated.md" > "$VD/Clippings/_done/2026-05/waiting.md"
+echo "no header" > "$VD/Clippings/_done/2026-05/plain.md"
 run_tool "$VD" --dry-run >"$tmp/done-def.out" 2>"$tmp/done-def.err"
 grep -q 'graduated.md' "$tmp/done-def.out" && a=present || a=absent
 assert "default run does NOT plan _done/ clip" absent "$a"

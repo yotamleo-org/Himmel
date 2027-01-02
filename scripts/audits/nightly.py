@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Doctor's daily station audits. --watch only checks freshness and retries notices."""
+"""Doctor's daily station audits. --watch checks freshness, retries notices and, once an hour, a report the computer was too busy for."""
 import fcntl
 import json
 import os

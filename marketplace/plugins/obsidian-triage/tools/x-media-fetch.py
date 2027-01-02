@@ -1568,7 +1568,7 @@ def _still_pending(path: Path) -> bool:
         fm = parse_frontmatter(read_clip(path)[0])[0]
     except (OSError, UnicodeError):
         return False
-    return _value(fm, "x_media_pending").lower() == "true"
+    return fm is not None and _value(fm, "x_media_pending").lower() == "true"
 
 
 def find_clips(vault: Path, include_evidence: bool, include_done: bool = False):
