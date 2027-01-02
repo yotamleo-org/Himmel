@@ -11,8 +11,7 @@ as its own pull request while the others go on merging.
 ## How a red run is noticed (T3)
 
 No agent watches `main`. The five-minute state feed runs
-`scripts/handover/chief-kit/red-main.sh look`: five GitHub reads per pass (four for
-the runs, one for the open issues), and more only for a red run it has not seen
+`scripts/handover/chief-kit/red-main.sh look`: eleven GitHub reads per pass, and more only for a red run it has not seen
 or for more than 100 open issues and pull requests. The very first look only remembers the runs
 that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
 
@@ -70,6 +69,12 @@ looks for updates, and the open security alerts.
   `~/.himmel/state/cp/updates-thread`; without that file they go to the chief. The
   builder repairs it, or holds it back with a reason in
   `scripts/upstreams/pin-holds.json`.
+- Each night GitHub opens one pull request per outdated skill (`update-proposals.yml`,
+  `scripts/upstreams/propose-bump.sh`). Somebody reads the new text of the skill, then
+  closes and reopens the pull request, which starts its checks. A newer version gets its
+  own pull request once the open one is merged or closed. A closed one is not proposed again.
+  The builder of the package updates hears once of a proposal that is open for more than
+  two days, and when the nightly run has not succeeded for two days.
 - A new security alert is one line of its own and does not wait for the list.
   GitHub has no alerts for Bun's lock file. There the nightly `fork-drift` run opens
   one issue per fault (`scripts/ci/bun-audit-issues.sh`), which comes as a new issue.

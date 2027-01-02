@@ -61,6 +61,9 @@ checks() {
     shift
     printf '%s\n' "$@" | jq -Rsc '{check_runs: (split("\n") | map(select(. != "") | split("=") | {name: .[0], status: (if .[1] == "running" then "in_progress" else "completed" end), conclusion: .[1]}))}' > "$W/gh/commits_s${n}_check-runs_per_page_100"
 }
+proposals() { local IFS=,; printf '{"workflow_runs":[%s]}\n' "$*" > "$W/gh/actions_workflows_update-proposals_yml_runs_branch_main_status_completed_per_page_100"; }
+proposal_run() { jq -cn --arg c "$1" --argjson age "$2" '{conclusion: $c, created_at: (now - $age * 86400 | todate)}'; }
+proposed() { jq -cn --argjson n "$1" --argjson age "$2" --arg ref "${3:-chore/update-a-1234567}" '{number: $n, title: "a moves to 1234567", user: {login: "github-actions[bot]"}, head: {ref: $ref, sha: "s"}, created_at: (now - $age * 86400 | todate)}'; }
 dynamic() { local IFS=,; printf '{"workflow_runs":[%s]}\n' "$*" > "$DYNAMIC"; }
 robot_run() { jq -cn --argjson id "$1" --arg c "$2" --arg t "$3" --argjson age "${4:-1}" '{id: $id, conclusion: $c, status: "completed", display_title: $t, path: "dynamic/dependabot/dependabot-updates", created_at: (now - $age * 86400 | todate)}'; }
 known() { state '.issues | join(",")'; }
@@ -85,7 +88,7 @@ run() {
 }
 red() { : > "$W/gh/calls"; rm -f "$W/gh/sends" "$W/gh/left"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
 yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
-fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; issues; alerts; pulls; dynamic; chief active; red look; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; issues; alerts; pulls; dynamic; proposals; chief active; red look; }
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
@@ -107,13 +110,13 @@ listed ci_yml 1
 red look
 yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
 red look
-yes "a pass with nothing new makes nine reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "a pass with nothing new makes eleven reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 11 ]'
 run 2 lint
 listed ci_yml 1 2
 red look
 yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
 red look
-yes "the next pass is nine reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "the next pass is eleven reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 11 ]'
 run 3 lint
 listed ci_yml 1 2 3
 red look
@@ -138,7 +141,7 @@ yes "and not again" '[ "$(sends)" = 0 ]'
 printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
 printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
 red look
-yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 11 ]'
 run 9 late
 listed ci_yml 9
 mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
@@ -437,10 +440,34 @@ rm "$ALERTS"
 red look
 yes "a failed read of the alerts is an error and forgets nothing" '[ "$rc" = 1 ] && [ "$(sends)" = 0 ] && [ "$(state ".alerts[0]")" = 7 ]'
 
+echo "# updates of skills that wait"
+fresh
+echo updates-1 > "$W/cp/updates-thread"
+pulls "$(proposed 51 1)" "$(proposed 52 9 chore/phase-program)"
+proposals "$(proposal_run success 1)" "$(proposal_run failure 3)"
+red look
+yes "a proposal of yesterday and another robot's change give no warning" '[ "$rc" = 0 ] && [ -z "$sent" ]'
+pulls "$(proposed 51 3)"
+red look
+yes "a proposal that waits for more than two days is told to the builder of the updates" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(faults)" = 1 ] && says "#51 waits for its reader since"'
+red look
+yes "and only once" '[ "$rc" = 0 ] && [ -z "$sent" ]'
+proposals "$(proposal_run failure 1)" "$(proposal_run success 3)"
+red look
+yes "a nightly run without success for two days is told, without the proposal a second time" '[ "$(faults)" = 1 ] && says "has not succeeded for two days" && ! says "#51"'
+fresh
+proposals "$(proposal_run success 3)"
+red look
+yes "so is one that does not start any more" '[ "$(faults)" = 1 ] && says "has not succeeded for two days"'
+fresh
+proposals "$(proposal_run failure 1)"
+red look
+yes "a first run that failed yesterday is not two days old" '[ "$rc" = 0 ] && [ -z "$sent" ]'
+
 echo "# old chief-kit/red-main.sh forwards to scripts/handover/red-main.sh"
 fresh
 SCRIPT="$HERE/red-main.sh" red look
-yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
+yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 11 ]'
 mkdir -p "$W/fwd/chief-kit"
 cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
 printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"
