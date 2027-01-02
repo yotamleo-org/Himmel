@@ -245,10 +245,49 @@ case_f() {
   echo DONE
 }
 
-for c in a b c d e f; do "case_$c" > "$TMP/$c.out" 2>&1 & done
+case_g() {
+  new_case
+  if install_into "$A" && install_into "$B"; then
+    local="$B/.claude/settings.local.json"
+    jq --arg p "$R/marketplace" '.extraKnownMarketplaces.himmel.source = {source: "directory", path: $p}' "$local" > "$X/local.json" && cp "$X/local.json" "$local"
+    bash "$R/scripts/lib/seed-worktree-local.sh" --strip "$B" || bad "g: the plugin sources could not be taken out of the second project"
+    if jq -e '.extraKnownMarketplaces.himmel' "$local" >/dev/null 2>&1; then bad "g: a plugin source is still in $local"; else ok "g: the second project's plugin sources are out"; fi
+    uninstall_from "$A"
+    complete "g: an uninstall after one project was taken out runs to its end"
+    if [ ! -e "$local" ] || jq -e '(.extraKnownMarketplaces // {}) == {}' "$local" >/dev/null; then ok "g: no plugin source of himmel is left in the second project"; else bad "g: plugin sources left: $(jq -c . "$local")"; fi
+  fi
+  echo DONE
+}
+
+case_h() {
+  new_case
+  if install_into "$A" && install_into "$B"; then
+    local="$B/.claude/settings.local.json"
+    jq 'del(.extraKnownMarketplaces.himmel) | .extraKnownMarketplaces["openai-codex"].source.url = "https://example.invalid/mine.git" | .extraKnownMarketplaces["claude-plugins-official"].autoUpdate = false' "$local" > "$X/local.json" && cp "$X/local.json" "$local"
+    uninstall_from "$A"
+    if [ "$(jq -cS '.extraKnownMarketplaces | map_values([.source.url, .autoUpdate])' "$local")" = '{"claude-plugins-official":["anthropics/claude-plugins-official",false],"openai-codex":["https://example.invalid/mine.git",true]}' ]; then ok "h: the plugin sources the user changed stay"; else bad "h: sources in the second project: $(jq -c . "$local")"; fi
+    if grep -F "$local" "$X/un.out" | grep -F /extraKnownMarketplaces > "$X/named"; then ok "h: and they are named"; else bad "h: the changed plugin sources are not named: $(tail -n 8 "$X/un.out")"; fi
+    if grep -F "removed the plugin sources himmel added from $local" "$X/un.out"; then bad "h: it says a plugin source is gone, and none is"; else ok "h: and none is called removed"; fi
+  fi
+  echo DONE
+}
+
+case_i() {
+  new_case
+  if install_into "$A" && install_into "$B"; then
+    local="$A/.claude/settings.local.json"
+    jq 'del(.extraKnownMarketplaces.himmel)' "$local" > "$X/local.json" && cp "$X/local.json" "$local"
+    uninstall_from "$B"
+    complete "i: an uninstall after the first of two projects was taken out runs to its end"
+    if [ ! -e "$local" ] || jq -e '(.extraKnownMarketplaces // {}) == {}' "$local" >/dev/null; then ok "i: no plugin source of himmel is left in the first project"; else bad "i: plugin sources left: $(jq -c . "$local")"; fi
+  fi
+  echo DONE
+}
+
+for c in a b c d e f g h i; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
-for c in a b c d e f; do
+for c in a b c d e f g h i; do
   cat "$TMP/$c.out"
   grep -qx DONE "$TMP/$c.out" || { bad "$c: the case did not reach its end"; failed=$((failed + 1)); }
   failed=$((failed + $(grep -c '^FAIL ' "$TMP/$c.out")))
