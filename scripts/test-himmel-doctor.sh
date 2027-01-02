@@ -298,16 +298,17 @@ while IFS=$'\t' read -r _c4_want _c4_url; do
     # shellcheck disable=SC2016  # $1 expands in the child shell
     _c4_fd="$(cd "$_c4_repo" && env -u FORGE bash -c '. "$1/scripts/lib/forge.sh"; forge_detect 2>/dev/null' _ "$REPO_ROOT")" || true
     [ -n "$_c4_fd" ] || _c4_fd=none
-    if [ "$_c4_want" = bitbucket ]; then _c4_exp="INFO C4-forge"; else _c4_exp=""; fi
-    if [ "$_c4_got" = "$_c4_exp" ]; then pass "C4 '$_c4_url' ($_c4_want) -> '${_c4_got:-nothing}'"; else fail "C4 '$_c4_url' ($_c4_want) -> expected '${_c4_exp:-nothing}', got '$_c4_got'"; fi
+    if [ -z "$_c4_got" ]; then pass "C4 '$_c4_url' ($_c4_want) -> nothing"; else fail "C4 '$_c4_url' ($_c4_want) -> expected nothing, got '$_c4_got'"; fi
     if [ "$_c4_fd" != "$_c4_want" ]; then fail "C4 '$_c4_url': forge_detect says '$_c4_fd', fixture says '$_c4_want'"; fi
     _c4_n=$((_c4_n+1))
 done < "$_c4_tsv"
 if [ "$_c4_n" -ge 30 ]; then pass "C4 origin table was read ($_c4_n cases)"; else fail "C4 origin table was read: only $_c4_n cases from $_c4_tsv"; fi
+git -C "$_c4_repo" config himmel.forge bitbucket
 _c4_got="$(c4_run 'https://bitbucket.org/t/r.git' github)"
-if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 ignores an inherited FORGE (bitbucket origin still reported)"; else fail "C4 ignores an inherited FORGE -> '$_c4_got'"; fi
+git -C "$_c4_repo" config --unset himmel.forge
+if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a project that is still set to Bitbucket"; else fail "C4 names a project that is still set to Bitbucket -> '$_c4_got'"; fi
 _c4_got="$(c4_run 'https://github.com/o/r.git' bitbucket)"
-if [ -z "$_c4_got" ]; then pass "C4 ignores an inherited FORGE (github origin stays quiet)"; else fail "C4 ignores an inherited FORGE (github origin) -> '$_c4_got'"; fi
+if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a leftover FORGE=bitbucket"; else fail "C4 names a leftover FORGE=bitbucket -> '$_c4_got'"; fi
 rm -rf "$_c4_repo"
 
 echo "== issue repo: resolve_issue_repo decides on the origin's HOST, not a URL substring =="
@@ -2754,7 +2755,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/c101.XXXXXX")" || { echo "FAIL: mktemp -d failed
 mkdir -p "$t/claude" "$t/mirror" "$t/home/.himmel/state"
 c101_row() {
     jq -cn --arg rule "$1" --arg instance "$2" --arg title "${3:-}" \
-        '{v:1, ts:"2026-11-25T10:00:00Z", host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
+        '{v:1, ts:(now - ($ENV.C101_AGE // "0" | tonumber) * 86400 | todate), host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
 }
 c101_ticket() {
     printf -- '---\nkey: "ACME-%s"\nstatusCategory: "%s"\n---\n\n%s\n' "$1" "$2" "$3" > "$t/mirror/ACME-$1.md"
@@ -2794,6 +2795,21 @@ if grepq "$out" -F 'rule=bypass-instance,off-narrow instance=codex count=1' && !
 rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 out="$(c101_run)"
 if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! grepq "$out" hunter2; then pass "C101 a field that is not a plain token prints as non-token"; else fail "C101 non-token -> $out"; fi
+C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1 in the last 7 days (1 older kind(s), last seen more than 7 days ago, not judged)' && ! grepq "$out" old-rule; then pass "C101 a kind last seen 8 days ago is left out and counted in the same line"; else fail "C101 old kind -> $out"; fi
+C101_AGE=6 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=old-rule instance=- count=1 in the last 7 days' && ! grepq "$out" 'older kind'; then pass "C101 the same kind seen again 6 days ago is judged"; else fail "C101 recent again -> $out"; fi
+rm -f "$t/rows.jsonl"; C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'OK   C101-guard-refusals: no guard refusal in the last 7 days (1 older kind(s)'; then pass "C101 only old rows -> OK, and the line says so"; else fail "C101 only old -> $out"; fi
+for c101_ts in '' - 1798848000 "$(date -u +%Y-%m-%d)T00:00:00-05:00"; do
+    jq -cn --arg ts "$c101_ts" '{ts:$ts, kind:"refusal", guard:"guard-t3-thread-tools", rule:"no-date"}' > "$t/rows.jsonl"
+    out="$(c101_run)"
+    if grepq "$out" -F 'WARN C101-guard-refusals: guard refusal class with no owning open ticket: guard=guard-t3-thread-tools rule=no-date'; then pass "C101 a row whose time cannot be read ('$c101_ts') is judged"; else fail "C101 time '$c101_ts' -> $out"; fi
+done
+rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"
 if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi

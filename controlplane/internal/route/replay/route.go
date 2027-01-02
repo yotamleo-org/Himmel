@@ -153,71 +153,7 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 	rep := &RouteReport{IncompleteBy: map[string]int{}, EligibleByVersion: map[string]int{}, EligibleByRule: map[string]int{}, Excused: map[string][]string{}}
 	seenRule := map[string]bool{}
 	for i, m := range rows {
-		rep.Rows++
-		if str(m, "event") != "ask" {
-			continue
-		}
-		rep.Ask++
-		rule, ver, rid := str(m, "rule"), str(m, "table_version"), str(m, "route_id")
-		asked, _ := m["asked"].(map[string]any)
-		kind, class, model := str(asked, "kind"), str(m, "class"), str(m, "model")
-		inc := func(why string) { rep.Incomplete++; rep.IncompleteBy[why]++ }
-		if rule != "" {
-			seenRule[rule] = true
-		}
-		if rule == "" || ver == "" || rid == "" || kind == "" || class == "" || model == "" {
-			inc("missing_field")
-			continue
-		}
-		if expected, live := fx.Route.LiveRules[rule]; live {
-			if expected != kind {
-				rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: live rule %s does not cover %s", lines[i], rule, kind))
-			}
-			inc("live_lane_rule")
-			continue
-		}
-		cands := fx.Route.Candidates[ver]
-		if len(cands) == 0 {
-			inc("no_candidate_table")
-			continue
-		}
-		var outs []tableOut
-		for _, sum := range cands {
-			o, ok := tableOnly(fx.Route.Tables[sum], kind, fx.Route.Models[ver])
-			if ok {
-				outs = append(outs, o)
-			}
-		}
-		if len(outs) == 0 {
-			rep.Unmatched++
-			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: no candidate supports %s", lines[i], kind))
-			continue
-		}
-		agree := len(outs) == len(cands)
-		rec := tableOut{rule, class, model}
-		for _, o := range outs {
-			agree = agree && o == outs[0]
-		}
-		if !agree {
-			if !slices.Contains(outs, rec) {
-				rep.Unmatched++
-				rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: no candidate produced %+v", lines[i], rec))
-				continue
-			}
-			rep.Ambiguous++
-			continue
-		}
-		if outs[0].Model == "" {
-			inc("no_model_for_class")
-			continue
-		}
-		rep.Eligible++
-		rep.EligibleByVersion[ver]++
-		rep.EligibleByRule[rule]++
-		if outs[0] != rec {
-			rep.Unmatched++
-			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: recorded %+v, table-only %+v", lines[i], rec, outs[0]))
-		}
+		rep.replayRouteRow(m, lines[i], fx, seenRule)
 	}
 	switch {
 	case rep.Eligible == 0 && fx.Disp.RouteNoEligible:
@@ -248,6 +184,74 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 		rep.Status = "FAIL"
 	}
 	return rep, nil
+}
+
+func (rep *RouteReport) replayRouteRow(m map[string]any, line int, fx *Fixtures, seenRule map[string]bool) {
+	rep.Rows++
+	if str(m, "event") != "ask" {
+		return
+	}
+	rep.Ask++
+	rule, ver, rid := str(m, "rule"), str(m, "table_version"), str(m, "route_id")
+	asked, _ := m["asked"].(map[string]any)
+	kind, class, model := str(asked, "kind"), str(m, "class"), str(m, "model")
+	inc := func(why string) { rep.Incomplete++; rep.IncompleteBy[why]++ }
+	if rule != "" {
+		seenRule[rule] = true
+	}
+	if rule == "" || ver == "" || rid == "" || kind == "" || class == "" || model == "" {
+		inc("missing_field")
+		return
+	}
+	if expected, live := fx.Route.LiveRules[rule]; live {
+		if expected != kind {
+			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: live rule %s does not cover %s", line, rule, kind))
+		}
+		inc("live_lane_rule")
+		return
+	}
+	cands := fx.Route.Candidates[ver]
+	if len(cands) == 0 {
+		inc("no_candidate_table")
+		return
+	}
+	var outs []tableOut
+	for _, sum := range cands {
+		o, ok := tableOnly(fx.Route.Tables[sum], kind, fx.Route.Models[ver])
+		if ok {
+			outs = append(outs, o)
+		}
+	}
+	if len(outs) == 0 {
+		rep.Unmatched++
+		rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: no candidate supports %s", line, kind))
+		return
+	}
+	agree := len(outs) == len(cands)
+	rec := tableOut{rule, class, model}
+	for _, o := range outs {
+		agree = agree && o == outs[0]
+	}
+	if !agree {
+		if !slices.Contains(outs, rec) {
+			rep.Unmatched++
+			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: no candidate produced %+v", line, rec))
+			return
+		}
+		rep.Ambiguous++
+		return
+	}
+	if outs[0].Model == "" {
+		inc("no_model_for_class")
+		return
+	}
+	rep.Eligible++
+	rep.EligibleByVersion[ver]++
+	rep.EligibleByRule[rule]++
+	if outs[0] != rec {
+		rep.Unmatched++
+		rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: recorded %+v, table-only %+v", line, rec, outs[0]))
+	}
 }
 
 func (r *RouteReport) write(sb *strings.Builder) {
