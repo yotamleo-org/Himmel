@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/himmelctl/lib/luna-config.js::if (moved) throw
 set -u
+unset HIMMEL_POLICY_FOLLOWS_HOME
 # not-shown: a real account's settings file (https://github.com/yotamleo-org/Himmel); the account here is made up
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
