@@ -1,4 +1,4 @@
-name: throwaway-ab
+name: throwaway-nested
 on:
   push:
     branches: [test/throwaway-himmel-14859-times]
@@ -6,13 +6,21 @@ permissions:
   contents: read
   packages: read
 jobs:
-  ab:
-    name: ${{ matrix.side }} ${{ matrix.name }}
+  one:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {side: after, suite: 'scripts/test-adopt-provenance.sh', name: 'test-adopt-provenance'}
+        suite:
+          - scripts/evidence/test-gate.sh
+          - scripts/station-ops/test-policy-parity.sh
+          - scripts/handover/chief-kit/test-silent-go-merge.sh
+          - scripts/handover/chief-kit/test-close-sweep.sh
+          - scripts/test-check-ci.sh
+          - scripts/test-uninstall-leftovers.sh
+          - scripts/cr/test-pr-check-offbox.sh
+          - scripts/cr/test-pr-check-offbox-c.sh
+          - scripts/cr/test-impacted-suites-b.sh
+          - scripts/ci/test-run-shell-tests-ledger-fresh.sh
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -20,14 +28,11 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ github.token }}
       options: --init --user 1001 --privileged
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
       SUITE: ${{ matrix.suite }}
-      SIDE: ${{ matrix.side }}
-      NAME: ${{ matrix.name }}
-      BEFORE: 3e4d2aafb453a8f8f18a075f9daa3308fced2c00
     defaults:
       run:
         shell: bash {0}
@@ -36,4 +41,4 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: bash scripts/ci/throwaway-ab.sh
+      - run: bash scripts/ci/throwaway-nested.sh "$SUITE"
