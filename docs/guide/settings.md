@@ -22,7 +22,8 @@ with their values, `himmelctl config history` shows what was changed, and
 `himmelctl config put-back <id>` takes one change back.
 
 If `himmelctl` is not on your `PATH`, use
-`node ~/himmel/scripts/himmelctl/bin.js` instead.
+`node ~/himmel/scripts/himmelctl/bin.js` instead. The settings in the browser
+need [bun](https://bun.sh); the ones in the terminal do not.
 
 ## Keep what your project uses
 
