@@ -80,9 +80,9 @@ export type AguiHarness = {
   stop: () => Promise<void>;
 };
 
-export async function bootAgui(initial = "", opts: { fleet?: boolean; cloud?: boolean; feed?: object | null } = {}): Promise<AguiHarness> {
+export async function bootAgui(initial = "", opts: { fleet?: boolean; feed?: object | null } = {}): Promise<AguiHarness> {
   const dir = mkdtempSync(join(tmpdir(), "agui-e2e-"));
-  const fleet = opts.fleet ? fleetFixture(dir, { cloud: opts.cloud }) : null;
+  const fleet = opts.fleet ? fleetFixture(dir) : null;
   const home = join(dir, "home");
   if (fleet) {
     const root = fleet.env.HANDOVER_DIR;

@@ -19,7 +19,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  e2e:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -77,13 +81,45 @@ jobs:
       - name: Run browser tests
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/report.json
-        run: bunx playwright test --reporter=list,json
-      - name: Attest each test
+          PART: ${{ matrix.part }}/3
+        run: bunx playwright test --reporter=list,json --shard="$PART"
+      - name: Keep the report of this part
         if: always()
-        working-directory: ${{ github.workspace }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: config-ui-e2e-report-${{ matrix.part }}
+          path: report.json
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  e2e:
+    needs: part
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part is green
+        env:
+          PARTS: ${{ needs.part.result }}
+        run: '[ "$PARTS" = success ]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26.13.1'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: config-ui-e2e-report-*
+          path: reports
+      - name: Join the reports of the three parts
+        run: |
+          jq -se 'if length == 3 then .[0] + {suites: map(.suites[])} else error("a part left no report") end' reports/*/report.json > report.json
+      - name: Attest each test
         run: node scripts/evidence/e2e-attest.mjs report.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > e2e-attest.json
       - name: Upload the attestation
-        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: config-ui-e2e-attest
