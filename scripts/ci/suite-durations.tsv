@@ -465,9 +465,7 @@ scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
-scripts/handover/chief-kit/test-inbox-audit.sh	0
 scripts/handover/chief-kit/test-inbox-follow.sh	1
-scripts/handover/chief-kit/test-inbox-send.sh	1
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	1
 scripts/handover/chief-kit/test-judge-ladder.sh	11
 scripts/handover/chief-kit/test-worker-budget.sh	2
@@ -1182,7 +1180,9 @@ scripts/lib/test-bash-ast.sh	10
 scripts/lib/test-env-value.sh	1
 scripts/lib/test-status-marker.sh	6
 scripts/luna/test-luna-index-hygiene.sh	3
-scripts/test-check-ci.sh	330
+scripts/test-check-ci.sh	140
+scripts/test-check-ci-b.sh	155
+scripts/test-check-ci-c.sh	130
 scripts/test-worktree-orphans.sh	61
 scripts/eval/routing/test-score.sh	24
 scripts/test-himmel-doctor-mcp-sources.sh	1
@@ -1376,7 +1376,9 @@ scripts/codex/test-codex-profiles.sh	52
 scripts/cr/test-clear-review-marker-shellcheck.sh	17
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	336
-scripts/cr/test-impacted-suites-b.sh	295
+scripts/cr/test-impacted-suites-b.sh	120
+scripts/cr/test-impacted-suites-c.sh	110
+scripts/cr/test-impacted-suites-d.sh	130
 scripts/cr/test-pr-check-offbox.sh	60
 scripts/cr/test-pr-check-offbox-b.sh	160
 scripts/cr/test-pr-check-offbox-c.sh	150

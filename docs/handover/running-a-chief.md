@@ -103,7 +103,7 @@ cleanup stages:
 | Topic | File |
 | --- | --- |
 | Dispatching workers | [`chief-sections/dispatching-workers.md`](chief-sections/dispatching-workers.md) |
-| File-inbox lanes | [`chief-sections/claudex-inbox.md`](chief-sections/claudex-inbox.md) |
+| Workers no message reaches | [`chief-sections/claudex-inbox.md`](chief-sections/claudex-inbox.md) |
 | Rulings | [`chief-sections/rulings.md`](chief-sections/rulings.md) |
 | Merges and fork PRs | [`chief-sections/merges-and-fork-prs.md`](chief-sections/merges-and-fork-prs.md) |
 | Handing over | [`chief-sections/handing-over-runbook.md`](chief-sections/handing-over-runbook.md) |

@@ -259,9 +259,7 @@ both in the worker thread's first message. Detail:
   or plain `codex`; a build or a critic runs on a
   worker profile. Neither runs on a UI profile.
 
-`block-worker-askuserquestion.sh` denies `AskUserQuestion` to a session with
-`HIMMEL_CONSOLE_LEG=1` and to a T3 child thread, rather than relying on the
-brief's prose NEVER.
+No check stops `AskUserQuestion` in a worker, so the brief says NEVER.
 
 **Idle capacity is the chief's duty.** `tick.sh` appends `fleet=<live>/<cap>`
 (usage-preflight's own census: native + claudex + reserved, `HIMMEL_FLEET_CAP`)

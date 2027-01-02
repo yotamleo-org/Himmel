@@ -19,16 +19,15 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/notify-prompt.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 CALLS="$T/calls"
-mkdir -p "$T/inst/scripts/hooks" "$T/inst/scripts/handover"
+mkdir -p "$T/inst/scripts/hooks" "$T/inst/scripts/lib"
 cp "$SRC_HOOK" "$T/inst/scripts/hooks/notify-chief-on-prompt.sh" || exit 1
 HOOK="$T/inst/scripts/hooks/notify-chief-on-prompt.sh"
-SEND="$T/inst/scripts/handover/inbox-send.sh"
+SEND="$T/inst/scripts/lib/merge-block-alert.sh"
 cat > "$SEND" <<'EOS'
-#!/usr/bin/env bash
-printf '%s\t%s\n' "$1" "$2" >> "$CALLS_FILE"
+chief_alert_t3() { printf '%s\n' "$1" >> "$CALLS_FILE"; }
 EOS
 export CALLS_FILE="$CALLS"
-if [ -x "$HERE/../handover/inbox-send.sh" ]; then ok "the program the hook starts is in this tree"; else bad "the program the hook starts is in this tree"; fi
+if grep -q '^chief_alert_t3() {' "$HERE/../lib/merge-block-alert.sh"; then ok "the sender the hook loads is in this tree"; else bad "the sender the hook loads is in this tree"; fi
 
 fire() {
     local nt="$1" sid="$2"; shift 2
@@ -39,7 +38,7 @@ count() { [ -f "$CALLS" ] && wc -l < "$CALLS" | tr -d ' ' || echo 0; }
 
 fire permission_prompt aaaa1111-2222 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief
 [ "$(count)" = 1 ] && ok "permission_prompt sends one line" || bad "permission_prompt sends one line"
-grep -q '^my-chief	PARKED-ON-PROMPT worker=feat+worker session=aaaa1111 ' "$CALLS" && ok "line names chief, worker, session prefix" || bad "line names chief, worker, session prefix"
+grep -q '^PARKED-ON-PROMPT worker=feat+worker session=aaaa1111 ' "$CALLS" && ok "line names worker and session prefix" || bad "line names worker and session prefix"
 grep -q 'secret' "$CALLS" && bad "notification text never forwarded" || ok "notification text never forwarded"
 
 fire permission_prompt aaaa1111-2222 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief
@@ -60,15 +59,11 @@ fire permission_prompt eeee9999-0000 HIMMEL_CONSOLE_LEG=1
 fire permission_prompt aaaa1111-2222 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief HIMMEL_PROMPT_ALERT_DEBOUNCE=0
 [ "$(count)" = 3 ] && ok "debounce 0 re-sends" || bad "debounce 0 re-sends"
 
-printf '#!/usr/bin/env bash\ntouch "%s/canary"\n' "$T" > "$T/canary-send.sh"
-fire permission_prompt gggg2222-3333 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief "HIMMEL_INBOX_SEND=$T/canary-send.sh"
-[ ! -e "$T/canary" ] && [ "$(count)" = 4 ] && ok "HIMMEL_INBOX_SEND is not honoured" || bad "HIMMEL_INBOX_SEND is not honoured"
-
 jq -n '{notification_type:"permission_prompt",session_id:"hhhh4444-5555",cwd:"/w/le g;$(id)"}' \
     | env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief HIMMEL_PROMPT_ALERT_DIR="$T/state" bash "$HOOK" >/dev/null 2>&1
 grep -q 'worker=unknown session=hhhh4444 ' "$CALLS" && ok "unsafe worker name is replaced" || bad "unsafe worker name is replaced"
 
-printf '#!/usr/bin/env bash\nexit 1\n' > "$SEND"
+printf 'chief_alert_t3() { return 3; }\n' > "$SEND"
 jq -n '{notification_type:"permission_prompt",session_id:"ffff0000-1111",cwd:"/w/x"}' \
     | env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief HIMMEL_PROMPT_ALERT_DIR="$T/state" bash "$HOOK" >/dev/null 2>&1
 [ ! -e "$T/state/ffff0000-1111" ] && ok "failed delivery does not start the debounce window" || bad "failed delivery does not start the debounce window"
