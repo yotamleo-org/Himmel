@@ -523,8 +523,6 @@ if [ -n "${SQ_MUTANT:-}" ]; then
     done
     IFS=$oldifs
 fi
-shorten_one_second_poll() { if [ "$1" = 1 ]; then command sleep 0.2; else command sleep "$1"; fi; }
-sleep() { shorten_one_second_poll "$1"; }
 s=$(date +%s)
 printf '%s %s invoked start=%s\n' "$name" "$$" "$s" >>"$log"
 suite_sem_acquire_ranked fast-local "hint $name" "$rank"; rc=$?
