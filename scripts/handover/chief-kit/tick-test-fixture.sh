@@ -24,7 +24,7 @@ skip() { printf 'skip - %s\n' "$1"; }
 
 export TICK_TMP_DIR="$W/no-such-tmp"
 
-mkdir -p "$W/repo/scripts/handover" "$W/repo/scripts/lib" "$W/repo/scripts/lanes/lib" "$W/handover/inbox/.cursor" "$W/bin" "$W/proc" "$W/himmel-shell-suite-test.lock"
+mkdir -p "$W/repo/scripts/handover" "$W/repo/scripts/lib" "$W/repo/scripts/lanes/lib" "$W/handover/inbox" "$W/bin" "$W/proc" "$W/himmel-shell-suite-test.lock"
 
 mkcmdline() {
     local pid="$1"; shift
@@ -183,8 +183,8 @@ printf '%s\n' '---' 'description: Add a login form' '---' '# worker' '- LIVE —
 printf '%s\n' '# worker' '- READY — done' > "$doc_n65"
 printf '123456789\n' > "$W/handover/inbox/N61.md"
 printf '1234567\n' > "$W/handover/inbox/N65.md"
-printf '%s\n' 4 > "$W/handover/inbox/.cursor/N61"
-printf '%s\n' 8 > "$W/handover/inbox/.cursor/N65"
+printf '%s\n' 4 > "$W/handover/inbox/N61.md.cursor"
+printf '%s\n' 8 > "$W/handover/inbox/N65.md.cursor"
 printf 'pid=%s\n' "$$" > "$W/himmel-shell-suite-test.lock/owner"
 
 export PATH="$W/bin:$PATH"

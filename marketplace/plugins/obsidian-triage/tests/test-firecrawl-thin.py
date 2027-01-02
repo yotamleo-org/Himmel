@@ -20,7 +20,9 @@ spec = importlib.util.spec_from_file_location("harvest_batch", TOOL)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 mod.TODAY = "2026-06-16"
+os.environ["HARVEST_PAGE_LOOK"] = "off"
 os.environ["HOME"] = tempfile.mkdtemp(dir=os.environ.get("HIMMEL_TEST_TMP") or None)
+os.environ["HIMMEL_POLICY_FOLLOWS_HOME"] = "1"
 mod._resolve_host = lambda host, *a, **k: [(2, 1, 6, "", ("93.184.216.34", 0))]
 NR = mod.UrlRules()
 

@@ -25,8 +25,6 @@ const settings = store.CONFIG_SETTINGS as Entry[];
 const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
 
 const EXAMPLES: Record<string, string> = {
-  BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
-  BITBUCKET_EMAIL: "you@example.com",
   TELEGRAM_BOT_TOKEN: "<token from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_BOT_TOKEN: "<token of a second bot from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_CHAT_ID: "-1001234567890",

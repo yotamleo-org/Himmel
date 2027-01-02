@@ -5098,6 +5098,8 @@ The map is now a 4-column TSV (`strength / trigger / path-regex /
   - `block / add / ^\.claude/commands/ / docs/commands-catalog.md`
   - `block / add / ^marketplace/plugins/[^/]+/(commands|skills)/ / docs/commands-catalog.md`
   - `block / add / ^marketplace/plugins/[^/]+/\.claude-plugin/plugin\.json / llms.txt` — adding a plugin manifest requires a `llms.txt` update.
+  - `block / modify / ... / llms.txt` (two rows) — a change to the README, the install, update, uninstall, footprint, lead-and-worker, Luna, cost or "what holds for your agent" page,
+    the list of checks, the list of installed files or the project skills requires a look at `llms.txt`: a change in it, or the line `llms.txt: still true` in a commit message. Judged over the whole range, by the pull request check on GitHub.
 - **`advise` rows** — consumed exclusively by `scripts/lib/doc-freshness.sh`:
   `scripts/hooks/` and `scripts/jira/` name their internals page; the installer, the
   uninstaller, the update, the list of checks, the session notes and the code review
@@ -5114,9 +5116,12 @@ When both filters pass and a matched in-scope file is found, the detector
 emits a tab-separated finding line (`source-file TAB required-doc TAB reason`).
 It **always exits 0** — a broken warn-only hook must never stall a session.
 
-**By hand, with no setting:** `bash scripts/lib/doc-freshness.sh origin/main...HEAD`
-prints the findings for your commits. `docs/internals/change-playbook.md` has the
-row that tells builder, reader and judge to run it.
+**In the small checks, with no setting:** `scripts/ci/lint-changed.sh` ends with the
+user pages to read for the change (`scripts/docs/pages-for-change.py`). It names the
+pages from the `advise` rows, and the pages that changed in at least a third of the
+earlier commits that changed the same program, and at least twice. It stops nothing. On 80 merged changes
+it spoke up 33 times and named the right page for 6 of the 12 that left a user page
+wrong; the reader is asked for the rest.
 
 **Two surfaces, both gated by `HIMMEL_DOC_FRESHNESS`:**
 - **`advise` surface** — `/pr-check` prints findings at review time (pre-push).

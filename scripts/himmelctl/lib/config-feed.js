@@ -391,8 +391,6 @@ function featureGroup(feature) {
 }
 
 const PRESENCE_SOURCES = {
-  BITBUCKET_API_TOKEN: { kind: 'repo-env' },
-  BITBUCKET_EMAIL: { kind: 'repo-env' },
   FIRECRAWL_API_KEY: { kind: 'process-env' },
   FIRECRAWL_BASE_URL: { kind: 'process-env' },
   GEMINI_API_KEY: { kind: 'process-env' },
@@ -436,8 +434,9 @@ function secretPresent(name) {
     return envFileHasKey(file, name);
   }
   if (src.kind === 'file') {
+    const set = behaviourConfigLib.envOrConf(src.override);
     let p;
-    if (src.override && env[src.override]) p = expandHome(env[src.override]);
+    if (set) p = expandHome(set);
     else if (src.dirVar && env[src.dirVar]) p = path.join(expandHome(env[src.dirVar]), src.name);
     else p = path.join(homeDir(), ...src.home.split('/'));
     return nonEmptyFile(p);

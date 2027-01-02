@@ -1,6 +1,4 @@
 marketplace/plugins/obsidian-triage/tools/triage-mark-processed.py	B905	1
-marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/tools/skills_guard.py	B905	1
-marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/tools/skills_guard.py	F401	3
 marketplace/plugins/obsidian-triage/tools/x-media-fetch.py	B905	2
 scripts/audits/dropped-work.py	B905	1
 scripts/audits/own-limits.py	B905	1

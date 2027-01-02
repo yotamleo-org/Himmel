@@ -423,7 +423,8 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, 
 
   let newBody = body;
   if (section) newBody = insertCrawledSection(body, section);
-  const newFm = upsertEnrichMarkers(fmRaw, markers);
+  const fmNow = section ? fmRaw.replace(/^harvest_look:[ \t]*clean[ \t]*$/m, "harvest_look: not-looked-at") : fmRaw;
+  const newFm = upsertEnrichMarkers(fmNow, markers);
 
   const { hasCrlf } = parseFrontmatter(text);
   let newText = `---\n${newFm}\n---\n${newBody}`;

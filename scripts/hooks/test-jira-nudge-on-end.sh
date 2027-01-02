@@ -200,6 +200,7 @@ CURLEOF
     else
         fail "relayed message carries the ticket (args: $(cat "$CURL_ARGS" 2>/dev/null))"
     fi
+    _w=0; while [ -n "$(ls -A "$TMPDIR_8B")" ] && [ "$_w" -lt 10 ]; do sleep 1; _w=$((_w + 1)); done
     if [ -z "$(ls -A "$TMPDIR_8B" 2>/dev/null)" ]; then
         pass "parent's payload temp file cleaned up end-to-end"
     else

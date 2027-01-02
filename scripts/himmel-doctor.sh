@@ -269,7 +269,7 @@ check_c4() {
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/forge.sh"
     local dropped; dropped="$(project_mode_dropped)"
-    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "remove FORGE=bitbucket, or git config --unset himmel.forge"
+    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "remove FORGE=bitbucket, or git config --unset himmel.forge (with --global if it is set for all projects)"
 }
 
 check_c5() {
@@ -1041,7 +1041,7 @@ check_c23() {
     local scan_dir="${DOCTOR_UNLANDED_DIR:-$REPO_ROOT}"
     local stderr_tmp; stderr_tmp="$(mktemp)"
     local tsv sub_rc
-    tsv="$(cd "$scan_dir" 2>/dev/null && bash "$script" --tsv 2>"$stderr_tmp")"; sub_rc=$?
+    tsv="$(cd "$scan_dir" 2>/dev/null && UNLANDED_REMEMBER=1 bash "$script" --tsv 2>"$stderr_tmp")"; sub_rc=$?
     local scan_stderr; scan_stderr="$(cat "$stderr_tmp" 2>/dev/null)"; rm -f "$stderr_tmp"
     if [ -z "$tsv" ] && { [ -n "$scan_stderr" ] || [ "$sub_rc" -ne 0 ]; }; then
         emit INFO C23-unlanded "unlanded-work scan produced no data: $(printf '%s' "${scan_stderr:-cd into $scan_dir failed (rc=$sub_rc)}" | head -1)" "bash scripts/unlanded-work.sh   # investigate directly"
@@ -3741,7 +3741,7 @@ check_c42_sweep_health() {
     local script="${DOCTOR_SWEEP_HEALTH_SCRIPT:-$REPO_ROOT/scripts/worktree.sh}"
     [ -f "$script" ] || { emit OK C42-sweep-health "sweep-health script not found (skipped)"; return; }
     local out rc n=0 line remedy kc_noted=0
-    out="$(cd "$REPO_ROOT" 2>/dev/null && bash "$script" prune --health 2>/dev/null)"; rc=$?
+    out="$(cd "$REPO_ROOT" 2>/dev/null && UNLANDED_REMEMBER=1 bash "$script" prune --health 2>/dev/null)"; rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
         emit INFO C42-sweep-health "sweep health check could not run (exit $rc)" "bash scripts/worktree.sh prune --health   # investigate directly"
         return
@@ -4368,13 +4368,29 @@ check_c65_git_gates() {
     fi
 }
 
+check_c158_project_main() {
+    local out path notice unread ok waits=0 rest=0
+    command -v jq >/dev/null 2>&1 || { emit INFO C158-project-main "not checked: jq is missing"; return; }
+    if ! out="$(node "$REPO_ROOT/scripts/himmelctl/lib/main-branch.js" 2>&1)" || ! out="$(jq -r '.[] | [.path, .notice // "-", .unread // "-", .ok // false] | @tsv' <<< "$out" 2>&1)"; then
+        emit INFO C158-project-main "not checked: $(head -n 1 <<< "$out" | cut -c1-160)"; return
+    fi
+    while IFS=$'\t' read -r path notice unread ok; do
+        [ -n "$path" ] || continue
+        if [ "$notice" != - ]; then rest=$((rest+1)); emit INFO C158-project-main "${path##*/}: $notice"
+        elif [ "$unread" != - ]; then rest=$((rest+1)); emit INFO C158-project-main "${path##*/}: GitHub could not be asked about the main branch: $unread" "gh auth status"
+        elif [ "$ok" = true ]; then waits=$((waits+1)); fi
+    done <<< "$out"
+    if [ "$waits" -gt 0 ]; then emit OK C158-project-main "in $waits of your projects GitHub waits for a check before a merge into the main branch"
+    elif [ "$rest" -eq 0 ]; then emit OK C158-project-main "none of your projects is on GitHub"; fi
+}
+
 _c77_fmt() {
     date -d "@$1" '+%F %H:%M' 2>/dev/null || date -r "$1" '+%F %H:%M' 2>/dev/null  # gnu-ok: BSD date -r follows on this same line
 }
 
 check_c77_bridge_stale() {
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" unit="telegram-bridge.service"
-    local started started_ts commit_ts subject started_fmt commit_fmt
+    local started started_ts newest commit_ts subject started_fmt commit_fmt
     command -v "$systemctl_bin" >/dev/null 2>&1 || return 0
     [ "$(_systemd_user_unit_state "$systemctl_bin" "$unit")" = enabled ] || return 0
     started="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" || return 0
@@ -4406,8 +4422,9 @@ check_c77_bridge_stale() {
                 "verify manually: $systemctl_bin --user show $unit -p ActiveEnterTimestamp --value"
             return 0 ;;
     esac
-    commit_ts="$(git -C "$REPO_ROOT" log -1 --format=%ct -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)" || return 0
-    [ -n "$commit_ts" ] || return 0
+    newest="$(git -C "$REPO_ROOT" log -1 --format=%H -- scripts/telegram scripts/lanes scripts/lib)" || { emit INFO C77-bridge-stale "the newest commit of the bridge's code cannot be read, so its age is undetermined" "git -C $REPO_ROOT log -1"; return 0; }
+    [ -n "$newest" ] || return 0
+    commit_ts="$(bash "$SELF_DIR/lib/landed-at.sh" "$REPO_ROOT" "$newest" "$started_ts")" || return 0
     if [ "$commit_ts" -gt "$started_ts" ]; then
         subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
         started_fmt="$(_c77_fmt "$started_ts")"
@@ -4772,7 +4789,7 @@ $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
-        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless, so leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it. A plugin entry: disable the plugin"
+        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless; to replace it, run: bash $STATION_ROOT/scripts/lib/wire-pretooluse-hooks.sh --user $SETTINGS $STATION_ROOT (unwiring it by hand leaves projects without it). A plugin entry: disable the plugin"
 }
 
 check_c132_given_scopes() {
@@ -6102,6 +6119,7 @@ run_check C154 check_c154_t3_entries
 run_check C155 check_c155_programs
 run_check C156 check_c156_history_retention
 run_check C157 check_c157_go_answers
+run_heavy C158 check_c158_project_main C158-project-main
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
