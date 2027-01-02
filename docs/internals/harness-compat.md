@@ -761,7 +761,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | stop | `.claude/commands/stop.md` | no | no | claude-only (claude-tool): halts an `/afk-shift` and stops its tasks with TaskStop; manual-only |
 | stuck-playbook | `marketplace/plugins/himmel-ops/skills/stuck-playbook/SKILL.md` | yes | yes |  |
 | technical-writing | `.claude/skills/technical-writing/SKILL.md` | yes | no | listing room; manual-only |
-| test-audit | `.claude/skills/test-audit/SKILL.md` | yes | yes |  |
 | unslop-prose | `.claude/skills/unslop/SKILL.md` | yes | no | listing room; manual-only |
 | upstream-file | `.claude/commands/upstream-file.md` | yes | no | an operator job; manual-only |
 | worktree | `.claude/commands/worktree.md` | yes | yes |  |
