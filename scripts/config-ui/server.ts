@@ -1168,7 +1168,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
       if (path === "/api/folders" || path === "/api/vault") return vaultRoute(req, path);
-      const read = req.method === "GET" && { "/api/vm": readVm, "/api/review-gate": () => readGate(env) }[path];
+      const reads: Record<string, () => { status: number; body: unknown }> = { "/api/vm": readVm, "/api/review-gate": () => readGate(env) };
+      const read = req.method === "GET" && reads[path];
       if (read) { const r = read(); return json(redactOut(r.body), r.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }

@@ -73,8 +73,9 @@ export function lunaPage({ get, post, paint, every = RUNS_EVERY_MS }) {
       if (next) { c = next; status = {}; paint(); }
       return Boolean(next);
     },
-    click(button) {
-      const { luna, lunaAt, lunaDir } = button.dataset;
+    click(button, section) {
+      const { luna, lunaAt, lunaDir, power } = button.dataset;
+      if (power && this.flip(section ?? "luna", power)) { document.querySelector(`[data-power="${power}"]`)?.focus(); return true; }
       if (!c || status.state === "saving" || !(luna || lunaAt || lunaDir)) return false;
       if (luna === "save") void save();
       else if (luna === "discard") { c = lunaChoice(data); status = {}; paint(); }
