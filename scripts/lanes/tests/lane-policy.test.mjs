@@ -237,3 +237,12 @@ test('the class verb prints a judge class or none', () => {
   rmSync(policy, { force: true });
   assert.equal(run(fable).stdout.trim(), 'top');
 });
+
+test('the class verb answers when the checkout is reached through a link', () => {
+  const link = join(dir, 'checkout');
+  symlinkSync(fileURLToPath(new URL('../../..', import.meta.url)), link);
+  const script = join(link, 'scripts', 'lib', 'judge-calibration.mjs');
+  const r = spawnSync(process.execPath, [script, 'class', 'anthropic', 'opus', 'high'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'deep');
+});
