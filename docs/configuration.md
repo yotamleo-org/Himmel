@@ -766,12 +766,8 @@ sites are changed here.
 
 Config-ui and himmelctl configuration/redaction readers intentionally inspect
 all entries **without exporting them**: filtering the redactor would expose
-otherwise unknown secret values in child output. The doctor's dotenv-allowlist check
-warns on recognized blanket loaders or empty shell allowlists and lists unused
-key **names** at INFO severity, never values. Its source-pattern inventory is
-an advisory, not an interpreter: a new loader syntax needs a matching audit
-rule. An unused name can be intentional; `TEST_ANTHROPIC_API_KEY` is reserved
-for the future API lane and is not exported by these loaders.
+otherwise unknown secret values in child output. `TEST_ANTHROPIC_API_KEY` is
+reserved for the future API lane and is not exported by these loaders.
 
 **Identity, handover, Jira & Git host**
 
@@ -795,8 +791,8 @@ answer, `scripts/lib/project-mode.sh` (JS twin `project-mode.mjs`); every
 reader asks it rather than testing `JIRA_PROJECT_KEY` or the origin host
 itself. Precedence per key: the env var, then the repo's git config, then
 detection. `bash scripts/setup.sh` asks for both and writes the git config (an
-existing value is the default; Enter keeps it). `himmel-doctor`'s project-mode row
-and the config UI's Health page show the resolved pair.
+existing value is the default; Enter keeps it). The config UI's Health page shows
+the resolved pair.
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|

@@ -59,11 +59,10 @@ printf '[mcp_servers.vault.env]\nOBSIDIAN_API_KEY = "%s"\n' "$KEY_VALUE" > "$R/.
 printf '{"mcpServers":{"fc":{"command":"npx","args":["some-mcp","--api-key","%s"]}}}\n' "$KEY_VALUE" > "$R/.claude.json"
 cat > "$R/.claude/settings.json" <<'JSON'
 {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"},
- "permissions":{"allow":["Bash(*)"]},
- "hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rtk hook claude"}]}]}}
+ "permissions":{"allow":["Bash(*)"]}}
 JSON
 printf '{"mcpOAuth":{}}\n' > "$R/.claude/.credentials.json"
-mkdir -p "$WORK/rogue/tmp/.git"
+mkdir -p "$WORK/rogue/tmp"
 mkdir -p "$R/.claude/channels/telegram"
 printf 'TELEGRAM_GROUP_CHAT_ID=-100123\n' > "$R/.claude/channels/telegram/.env"
 git init -q "$WORK/rogue/repo"
