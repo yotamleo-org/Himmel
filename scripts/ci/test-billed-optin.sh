@@ -51,7 +51,7 @@ lint() {
   [ -r "$list" ] || { echo "FAIL tracked list unreadable: $list"; return 1; }
   while IFS= read -r f; do
     case "$f" in *.sh|*.py|*.mjs|*.js|*.ts) ;; *) continue ;; esac
-    printf '%s\n' "$f" | grep -q -E "$SKIP_RE" && continue
+    grep -q -E "$SKIP_RE" <<< "$f" && continue
     [ -f "$root/$f" ] || continue
     base=${f##*/}
     hdr=$(grep -m1 -E "$HDR_RE" "$root/$f")
