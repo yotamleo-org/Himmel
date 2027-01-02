@@ -744,7 +744,7 @@ case_rows_are_sound() {
     check "rows-are-sound: a helper beside the suite is seen" grep -Fxq scripts/handover/chief-kit/testlib-go.sh <<<"$s"
 }
 case_shipped_rows_are_sent() {
-    own_anchor
+    own_anchor || exit 1
     local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh
     local one='[.none[] | select(. == "scripts/handover/chief-kit/test-ready-check.sh")] | length'
     cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
@@ -3497,6 +3497,9 @@ run_lanes() {
         ) >"$WORK/lane$lane.log" 2>&1 &
     done
     wait
+    for c in "$@"; do
+        [ -d "$WORK/taken/$c" ] || echo "FAIL case $c did not run" >>"$WORK/lane0.log"
+    done
     for lane in 0 1 2 3 4 5; do
         log="$WORK/lane$lane.log"
         [ -e "$WORK/lane$lane.finished" ] || echo "FAIL lane $lane did not finish" >>"$log"
