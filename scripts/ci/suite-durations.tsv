@@ -699,6 +699,7 @@ scripts/hooks/test-check-oxlint-hardening.sh	1
 scripts/hooks/test-check-pip-hashes.sh	0
 scripts/hooks/test-check-pr-lane-isolation.sh	0
 scripts/hooks/test-check-push-target.sh	0
+scripts/hooks/test-check-recorded-sessions.sh	6
 scripts/hooks/test-check-settings-portability.sh	0
 scripts/hooks/test-check-tooling-catalog-drift.sh	1
 scripts/hooks/test-check-update-available.sh	13

@@ -69,10 +69,10 @@ poll() {  # poll <id> <deadline in $SECONDS>
 }
 
 control() {
-    local id=$1 op=$2 env token api=${AFK_TELEGRAM_API:-https://api.telegram.org}
+    local id=$1 op=$2 token api=${AFK_TELEGRAM_API:-https://api.telegram.org}
     [[ $op =~ ^[0-9]+$ ]] || return 0
-    env=${TELEGRAM_ENV:-$HOME/.claude/channels/telegram/.env}
-    token=$(sed -n 's/^TELEGRAM_BOT_TOKEN[[:space:]]*=[[:space:]]*//p' "$env" 2>/dev/null | tr -d '"'"'"' \r' | grep -m1 .)
+    token=$(bash "${BASH_SOURCE[0]%/*}/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN 2>/dev/null)
+    token=${token#*=}
     [ -n "$token" ] || return 0
     printf 'url = "%s/bot%s/sendMessage"\n' "$api" "$token" \
         | curl -sS -m 10 -o /dev/null -K - \

@@ -105,6 +105,14 @@ def firecrawl_base_url(env):
     return url
 
 
+def own_firecrawl_server(env):
+    """True when a server of your own is set, or that cannot be read: it never gets a key himmel keeps."""
+    try:
+        return firecrawl_base_url(env) is not None
+    except ValueError:
+        return True
+
+
 @functools.cache
 def x_api_chosen():
     """True when the user chose X's own interface (lib/x-api.mjs): then nothing
