@@ -1008,6 +1008,7 @@ parity_bash "config reset with the flag in braces" block "himmelctl config reset
 parity_bash "config reset with the whole flag in braces" block "himmelctl config reset commit.tracker {--yes,--layer} project"
 parity_bash "config set with the flag from a command" block "himmelctl config set commit.tracker none \$(printf %s --layer) project"
 parity_bash "config set with the flag from a command in backticks" block "himmelctl config set commit.tracker none \`printf %s --layer\` project"
+parity_bash "config set with the flag from a file name" block "himmelctl config set commit.tracker none ??layer project"
 bash_case "config set of a plain value" allow "himmelctl config set commit.tracker none"
 bash_case "config reset of a plain path" allow "himmelctl config reset commit.tracker --yes"
 bash_case "config set for this computer" allow "himmelctl config set commit.tracker none --layer local"
