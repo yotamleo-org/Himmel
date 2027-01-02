@@ -29,7 +29,7 @@ for b in trunk release/1 feat/x; do git -C "$P" worktree add -q -b "$b" "$X/home
 
 commit() { git -C "$1" commit --allow-empty -m 'test: ACME-1 [#1] a change' > "$X/said" 2>&1; }
 push() { git -C "$1" push "${@:3}" origin "HEAD:refs/heads/$2" > "$X/said" 2>&1; }
-edit() { # agent dir: the checks the install wired for this agent see an edit of a file in dir
+edit() {
   local file payload cmd tool n=0 said=0
   case "$1" in
     claude)
