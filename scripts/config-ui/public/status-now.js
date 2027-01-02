@@ -68,6 +68,8 @@ export function totalLine(work, ui) {
 const canRead = (m) => m.sources?.git?.state === "ok" && !!m.sources.git.at;
 const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
 const hasList = (work, id) => Number.isFinite(Date.parse(work?.lists?.[id] ?? ""));
+/** The list was taken out because nobody keeps it, so that it is not there is no fault. */
+export const noLedger = (work) => work?.lists?.ledger === "none";
 const defaultRepoOf = (m) => (m.prBase ? m.prBase.split("/").slice(-2).join("/") : "");
 
 function askWords(m) {
@@ -118,7 +120,7 @@ function stuckWords(work, noList, lost, behind) {
 }
 
 export function nowWords(m, now = Date.now()) {
-  const { work } = m, listed = hasList(work, "ledger"), asked = askWords(m), noList = !listed && `${NAMES.ledger} cannot be read here.`;
+  const { work } = m, listed = hasList(work, "ledger"), asked = askWords(m), noList = !listed && !noLedger(work) && `${NAMES.ledger} cannot be read here.`;
   const lost = !noList && lostWords(m), behind = behindWords(m);
   const { running, waiting, merged, unstarted, faster, lost: left } = work;
   const first = faster.find((r) => r.state === "running");
@@ -690,7 +692,7 @@ export function nowSummary(m, items = nowItems(m)) {
     else if (item.bucket === "nobody") nobody += n;
   }
   const open = runs + waits + nobody;
-  const ledgerUnread = Boolean(m.work && !hasList(m.work, "ledger"));
+  const ledgerUnread = Boolean(m.work && !hasList(m.work, "ledger") && !noLedger(m.work));
   return { done, runs, waits, nobody, parked, open, tickets, pieces, total: done + open, ledgerUnread };
 }
 
@@ -751,8 +753,8 @@ function topDrawingBar(buckets, summary, unreadableOpen, pickBucket) {
 function topDrawingWarnings(m, now) {
   const { work } = m, warns = [];
   const listed = hasList(work, "ledger");
-  if (!listed) warns.push(`${NAMES.ledger} cannot be read here.`);
-  else {
+  if (!listed && !noLedger(work)) warns.push(`${NAMES.ledger} cannot be read here.`);
+  else if (listed) {
     const lost = lostWords(m);
     if (lost) warns.push(lost);
     else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(`${writtenLine(work, "ledger", now).textContent} The chief writes it by hand.`);
