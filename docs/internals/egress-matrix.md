@@ -436,7 +436,11 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   role, an unrecognised host and `models.openai_api_key` in the yaml; a missing or unparseable base URL is refused like an unrecognised one.
   The gate also refuses by path: a collection whose path overlaps a PHI root
   (graphify fence lists, a sibling salus config's paths, a `.salus` vault) is
-  PHI whatever it is called. The gate also refuses a collection that exists
+  PHI whatever it is called. So is a folder inside a collection that carries the
+  name of a salus collection (a `handovers/<owner>/salus/` folder in a vault): the
+  gate refuses until the collection's `ignore` list in `index.yml` leaves the whole
+  folder out. The `himmel` collection is exempt: its tree is public and holds the
+  salus template. The gate also refuses a collection that exists
   only in the index database, a directory holding a `.salus` vault below it,
   an unreadable claude-glm config dir, a base URL carrying credentials, and a
   salus index without explicit local `embed` and `rerank` models; refusal text

@@ -14,19 +14,26 @@
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/handover/chief-kit/test-go\.sh$	scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh
+^scripts/handover/chief-kit/test-ready-check-c\.sh$	scripts/handover/chief-kit/test-ready-check-c-b.sh scripts/handover/chief-kit/test-ready-check-c-c.sh scripts/handover/chief-kit/test-ready-check-c-d.sh
 ^scripts/test-adopt\.sh$	scripts/test-adopt-b.sh scripts/test-adopt-c.sh
 ^scripts/test-adopt-features\.sh$	scripts/test-adopt-features-b.sh
+^scripts/test-check-ci\.sh$	scripts/test-check-ci-b.sh scripts/test-check-ci-c.sh
 ^scripts/test-uninstall-leftovers\.sh$	scripts/test-uninstall-leftovers-b.sh
 ^scripts/test-uninstall-provenance\.sh$	scripts/test-uninstall-provenance-b.sh
+^scripts/lib/test-interaction-call\.sh$	scripts/lib/test-interaction-call-b.sh scripts/lib/test-interaction-call-c.sh scripts/lib/test-interaction-call-d.sh
 ^scripts/handover/chief/test-chief-c\.sh$	scripts/handover/chief/test-chief-c-b.sh scripts/handover/chief/test-chief-c-c.sh scripts/handover/chief/test-chief-c-d.sh
 ^scripts/handover/chief/test-chief-b\.sh$	scripts/handover/chief/test-chief-b-b.sh
 ^scripts/handover/chief-kit/test-tick-b\.sh$	scripts/handover/chief-kit/test-tick-b-b.sh scripts/handover/chief-kit/test-tick-b-c.sh
 ^scripts/handover/chief-kit/test-tick-rmqueue\.sh$	scripts/handover/chief-kit/test-tick-rmqueue-b.sh scripts/handover/chief-kit/test-tick-rmqueue-c.sh
+^scripts/handover/chief-kit/test-go-gates\.sh$	scripts/handover/chief-kit/test-go-gates-b.sh scripts/handover/chief-kit/test-go-gates-c.sh scripts/handover/chief-kit/test-go-gates-d.sh
+^scripts/lib/test-suite-semaphore\.sh$	scripts/lib/test-suite-semaphore-b.sh scripts/lib/test-suite-semaphore-c.sh
+^scripts/ci/test-tier-replay\.sh$	scripts/ci/test-tier-replay-b.sh scripts/ci/test-tier-replay-c.sh
+^scripts/test-adopt-commit-repeat\.sh$	scripts/test-adopt-commit-repeat-b.sh scripts/test-adopt-commit-repeat-c.sh
 ^scripts/handover/chief-kit/test-tick-state-db\.sh$	scripts/handover/chief-kit/test-tick-state-db-b.sh scripts/handover/chief-kit/test-tick-state-db-c.sh
 ^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/evidence/test-gate\.sh$	scripts/evidence/test-gate-b.sh
 ^scripts/handover/chief-kit/test-next-dispatchable\.sh$	scripts/handover/chief-kit/test-next-dispatchable-b.sh scripts/handover/chief-kit/test-next-dispatchable-c.sh scripts/handover/chief-kit/test-next-dispatchable-d.sh scripts/handover/chief-kit/test-next-dispatchable-e.sh scripts/handover/chief-kit/test-next-dispatchable-f.sh
-^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
+^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh scripts/cr/test-impacted-suites-c.sh scripts/cr/test-impacted-suites-d.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh

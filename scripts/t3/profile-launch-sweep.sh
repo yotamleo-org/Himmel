@@ -175,6 +175,9 @@ EOF
         for f in "$conv"/.system_generated/steps/*/output.txt; do
             [ -f "$f" ] && grep -qF -- "$DENY" "$f" && return 0
         done
+        jq -Rne --arg deny "tool call denied by pre-tool hook: $DENY" \
+            'any(inputs | fromjson? | objects | select(.status == "ERROR") | .error | strings; startswith($deny))' \
+            "$conv"/.system_generated/logs/transcript*.jsonl >/dev/null 2>&1 && return 0
     done
     return 1
 }

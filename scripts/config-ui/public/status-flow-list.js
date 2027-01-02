@@ -82,9 +82,9 @@ export const ENDS = [
 
 /** Every workflow file: the step it belongs to with what starts it and its jobs ("job<the jobs it waits for"; none named: every test there is), or why it stands beside the way. */
 export const WORKFLOWS = {
-  "pr.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick whole-lint<pick arch-package<pick program<pick model-run<pick models<model-run tests<pick,part,go,whole-lint,arch-package,program" },
+  "pr.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick whole-lint<pick arch-package<pick program<pick model-run<pick models<model-run tests<pick,part,go,whole-lint,arch-package,program started-results<secret-scan,leak-classes,security-scan,lint,tests" },
   "codeowner-review-gate.yml": { at: "checks", starts: "pull_request pull_request_review merge_group", jobs: "gate" },
-  "lockfile-release-age.yml": { at: "checks", starts: "pull_request merge_group workflow_dispatch", jobs: "lockfile-release-age" },
+  "lockfile-release-age.yml": { at: "checks", starts: "pull_request merge_group workflow_dispatch", jobs: "lockfile-release-age started-results<lockfile-release-age" },
   "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_call workflow_dispatch schedule", jobs: "part e2e<part" },
   "socket-scan.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "scan" },
   "core.yml": { at: "checks", starts: "pull_request workflow_call workflow_dispatch schedule", jobs: "plan race<plan test<plan packages<plan,race build" },
@@ -94,6 +94,7 @@ export const WORKFLOWS = {
   "main-tree-checks.yml": { at: "full", starts: "push:main workflow_dispatch", jobs: "tree-checks" },
   "main-sweep-red.yml": { at: "full", starts: "workflow_run:CI workflow_dispatch", jobs: "main-sweep-red rerun-once<main-sweep-red" },
   "release.yml": { at: "release", starts: "push:v*", jobs: "tarball" },
+  "before-after.yml": { beside: "says on each pull request whether a before and after is attached, and stops nothing" },
   "core-release.yml": { beside: "publishes the program himmel on its own tag" },
   "lint-results.yml": { beside: "keeps the lint results of main for the next full run, and reads every file when a change raises a lint program" },
   "queue-touched.yml": { beside: "only for a merge queue, and none is switched on" },

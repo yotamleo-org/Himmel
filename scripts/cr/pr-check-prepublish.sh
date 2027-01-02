@@ -307,7 +307,7 @@ run_tests() {
     machine_pid=$!
     while kill -0 "$machine_pid" 2> /dev/null; do
         if [ "$waited" -ge 600 ]; then why="the rented machine gave no answer within ten minutes"
-        elif [ "$waited" -ge 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
+        elif [ "$waited" = 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
         if [ -n "$why" ]; then
             end_machine
             no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"

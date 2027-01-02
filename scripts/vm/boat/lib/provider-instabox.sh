@@ -39,10 +39,13 @@ instabox_start() {
     shift 4
     [ "$#" -gt 0 ] || set -- --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s"
     instabox_room "$org" "$config" || return 1
+    [ -z "${MODEL_KEY:-}" ] || INSTA_CLI_SECS=60 instabox_cli secrets ls --org "$org" --json </dev/null |
+        jq -e --arg n "$MODEL_KEY" '[.items[] | select(.name == $n)] | length == 1 and .[0].delivery == "proxy" and .[0].hosts == ["openrouter.ai"]' >/dev/null 2>&1 ||
+        { log "instabox refused: the secret $MODEL_KEY is missing, or is not a proxy secret limited to openrouter.ai"; return 1; }
     now
     printf '%s\n' "$NOW" >"$SCRATCH/began"
     INSTA_CLI_SECS=60 instabox_cli create --name "$machine" --org "$org" "$@" \
-        --auto-suspend 0 --no-vault --secrets none --fail-fast --no-wait --json </dev/null >"$SCRATCH/created" || {
+        --auto-suspend 0 --no-vault --secrets "${MODEL_KEY:-none}" --fail-fast --no-wait --json </dev/null >"$SCRATCH/created" || {
         if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1 &&
             INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
             jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | type) == "string" and .name != $n))' >/dev/null 2>&1; then
@@ -163,7 +166,7 @@ cd "$1/.." && for f in stdout stderr; do
 done
 CUT
     ) || return 125
-    [[ "$cut" != *cut:* ]] || { truncated=true; log "output cut to the last 16 MiB"; }
+    [[ "$cut" != *cut:* ]] || { truncated=true; : >"$SCRATCH/cut"; log "output cut to the last 16 MiB"; }
     instabox_cli pull "$INSTA_ID" "$dest/../stdout" "$SCRATCH/stdout" </dev/null >/dev/null &&
         instabox_cli pull "$INSTA_ID" "$dest/../stderr" "$SCRATCH/stderr" </dev/null >/dev/null || return 125
     if [ -n "$PAYLOAD" ]; then

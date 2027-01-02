@@ -148,21 +148,19 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
   for (const [name, title] of [["dropped-work", "Dropped work"], ["own-limits", "Public account details"], ["fleet-report", "Fleet cost"]]) {
     const file = join(dir, name + ".json");
     let text = "the last check was incomplete";
-    let tone: "bad" | "info" = "bad";
     try {
       if (!existsSync(file) && !(existsSync(dirname(dir)) && existsSync(join(workers, name + ".py")))) continue;
       const { state, count, complete, report } = JSON.parse(readFileSync(file, "utf8"));
       const age = now - complete * 1000;
       if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";
-      else if (state === "ok" && count === 0) continue;
-      else if (state === "unset") { text = "not set up"; tone = "info"; }
+      else if (state === "unset" || (state === "ok" && count === 0)) continue;
       else if (state === "found" && Number.isSafeInteger(count) && count > 0) {
         text = count + (count === 1 ? " item needs review" : " items need review");
         if (name === "dropped-work") text += newDroppedWork(report?.kinds);
       }
       if (name === "dropped-work" && state === "found") text += "; full list in ~/.himmel/state/station-checks/nightly/dropped-work-all.txt";
     } catch { text = "the report could not be read"; }
-    notes.push({ id: "audit-" + name, kind: "audit", tone, text: title + " — " + text, n: 1, refs: [] });
+    notes.push({ id: "audit-" + name, kind: "audit", tone: "bad", text: title + " — " + text, n: 1, refs: [] });
   }
   return notes;
 }
@@ -356,6 +354,8 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
   } catch { return note("the report could not be read"); }
 }
 
+export const operatorViewOn = (env: Env): boolean => env.HIMMEL_STATUS_OPERATOR_VIEW?.trim().toLowerCase() === "on";
+
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
@@ -372,7 +372,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   };
   const project = o.project ?? o.repo;
   const settings = () => reuse("settings", () => { const env = o.senv(); const copy = jiraCopy(env, project); return { env, slug: repoSlug(env, o.repo) ?? null, copy, named: trackerKind(env, project, !!copy) }; });
-  const forOperator = () => settings().env.HIMMEL_STATUS_OPERATOR_VIEW?.trim().toLowerCase() === "on";
+  const forOperator = () => operatorViewOn(settings().env);
   const notShown = { value: null, reason: "only the operator's view shows it" };
   let ticketsFrom = "";
   let mirror: { id: string; read: ReturnType<typeof createMirror>["read"] } | null = null;

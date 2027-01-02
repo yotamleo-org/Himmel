@@ -8,7 +8,7 @@ The separate, public tool [before-after](https://github.com/yotamleo-org/before-
 
 Get it once: clone the repository and run `npm link` in the clone, or start `node <clone>/bin/before-after.mjs` in place of `before-after`. Its README lists the programs it needs.
 
-Commit first, then record, then attach once the pull request is open. A new commit needs a new recording.
+Commit first, then record, then attach once the pull request is open. A new commit needs a new recording. The check `before-after` is red until the text holds a recording of the newest commit, and neither the merge service nor an agent merges a change with a red check. It asks for one when a change touches a page or code; the list of paths stands in `.github/workflows/before-after.yml`.
 
 **A page.** A ready command takes pictures of the web pages you name, wide and on a phone, with made-up data:
 
@@ -18,7 +18,7 @@ before-after run --on instabox --with scripts/config-ui/tests/e2e -- \
 before-after attach --pr <number>
 ```
 
-A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
+`fleet` and `'fleet?tab=trends'` name the Fleet page, and `plain:` before a name (`plain:health`) shows the page as an install without the operator's view sees it. A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
 
 **Code.** The command is the one test that fails before the change and passes after it. `--with` lays the new test over the old version, `--git` gives the copy a repository:
 
