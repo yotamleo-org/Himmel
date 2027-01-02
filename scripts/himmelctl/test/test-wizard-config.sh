@@ -971,6 +971,8 @@ for target in "$work/kept.md" "$work/not-there.md"; do
 done
 [ "$(cat "$work/kept.md")" = 'kept {{title}}' ] || fail "caseU: the file behind a link should stay as it is"
 mv "$vaultU/.clip-settings.json" "$work/sources.json"; ln -s "$work/sources.json" "$vaultU/.clip-settings.json"
+run_cfg "$fxA" set clips.x off --dry-run
+[ "$CFG_RC" -eq 2 ] || fail "caseU: a dry run should refuse a linked file of switches too (got rc=$CFG_RC): $CFG_OUT"
 run_cfg "$fxA" set clips.x off
 [ "$CFG_RC" -eq 2 ] && [ -L "$vaultU/.clip-settings.json" ] || fail "caseU: a linked file of switches should stay as it is (got rc=$CFG_RC): $CFG_OUT"
 rm "$vaultU/.clip-settings.json"; mv "$work/sources.json" "$vaultU/.clip-settings.json"

@@ -296,6 +296,12 @@ test("J7. Settings: a form typed into its field waits for Save, is written into 
   await field.fill("");
   await does(page, "box").click();
   await seen(field).toHaveValue("");
+  await does(page, "box").click();
+  await page.locator('.set-list a[href*="set=clips"]').click();
+  await seen(page.locator("#set-name")).toHaveText("Clips");
+  await page.locator('.set-list a[href*="set=form-of-a-note"]').click();
+  await seen(field).toHaveValue("");
+  await does(page, "box").click();
   await field.fill("something else");
   await seen(page.locator(".behind")).toHaveCount(0);
   await does(page, "box").click();

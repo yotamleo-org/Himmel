@@ -97,7 +97,9 @@ async function set(vault, name, text, { dryRun = false } = {}) {
     return place.path;
   }
   if (text !== 'on' && text !== 'off') throw new Error(`${name} must be 'on' or 'off' (got '${text}')`);
-  if (dryRun) return path.join(vault, (await settings()).SETTINGS_FILE);
+  const file = path.join(vault, (await settings()).SETTINGS_FILE);
+  refuseLink(file);
+  if (dryRun) return file;
   return writeSources(vault, (sources) => { sources[sourceOf(name)] = text === 'on'; });
 }
 
