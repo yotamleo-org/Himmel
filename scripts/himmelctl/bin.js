@@ -3272,7 +3272,7 @@ async function runPlan(answers, args) {
       existingVaultPlan = deriveExistingVaultPlan(answers);
     } else {
       ownVault = planOwnVault(answers, vaultPath);
-      if (!ownVault) return args.dryRun ? 0 : 1;
+      if (!ownVault) return Number(!args.dryRun);
     }
   }
 
