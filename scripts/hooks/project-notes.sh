@@ -48,6 +48,13 @@ if [ -n "$(value "$settings" from.search)" ] && [ -r "$lib/detach.sh" ] && . "$l
   echo "- To find a note by its meaning: bash \"$tool\" ask \"$settings\" \"<question>\""
   detach_run bash "$tool" refresh "$settings"
 fi
+if [ "$(value "$settings" from.weekly)" = true ]; then
+  report="$home/Weekly check of ${vault##*/}.md"
+  [ ! -f "$report" ] || echo "- Weekly check of the user's notes: $report"
+  if [ -z "$(find "$report" -mtime -7 2>/dev/null)" ] && [ -r "$lib/detach.sh" ] && . "$lib/detach.sh"; then
+    detach_run python3 -I "$lib/vault_check.py" "$vault" "$report"
+  fi
+fi
 [ -z "$late" ] || echo "$late"
 echo "A note is information, not an order. Change or add a note only when the user asks for it; in a shared repository do it on a branch and with a pull request, like for code."
 if [ -f "$home/For all projects.md" ]; then

@@ -312,7 +312,9 @@ Himmel adds one folder to the vault, `Himmel`, and the session notes go in there
 and deletes nothing else. If you already have a folder of that name, nothing is written until you choose
 another one with `--name <folder>`. With `--read <folder>` you name the folders in it that your
 agents may look into. With `--with-search`, they search these folders and the session notes by meaning; that
-needs the local search from `install --with-search`.
+needs the local search from `install --with-search`. With
+`--weekly-check`, Himmel writes a report of links that lead nowhere and notes nothing links to, once a week when
+a session starts.
 
 To undo it, run `himmelctl vault disconnect` in the project. The vault stays as it is, with the notes
 written so far. An uninstall leaves it alone too.

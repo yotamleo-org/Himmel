@@ -74,7 +74,7 @@ function readFolders(vault, read) {
   return { read: read.map((r) => path.relative(vault, path.resolve(vault, r)) || '.') };
 }
 
-function plan(source, { name, read = [], team = false, pull = false, sessions = true } = {}) {
+function plan(source, { name, read = [], team = false, pull = false, sessions = true, weekly = false } = {}) {
   const clone = source ? cloneAddress(source) : null;
   const vault = clone ? path.join(notesBase(), clone.name) : path.resolve(source || notesBase());
   if (clone && fs.existsSync(vault) && git('-C', vault, 'remote', 'get-url', 'origin').stdout.trim() !== clone.url) {
@@ -92,7 +92,7 @@ function plan(source, { name, read = [], team = false, pull = false, sessions = 
   if (place.error) return place;
   const picked = fetch ? { read } : readFolders(vault, read);
   if (picked.error) return picked;
-  return { vault, clone: fetch ? clone.url : null, home: home.folder, folder: place.folder, state: place.state, shared, team, pull, sessions, read: picked.read };
+  return { vault, clone: fetch ? clone.url : null, home: home.folder, folder: place.folder, state: place.state, shared, team, pull, sessions, weekly, read: picked.read };
 }
 
 const README = `# Himmel
@@ -158,7 +158,7 @@ function connect(project, p) {
     }
     file = path.join(mine, MARKER);
     if (!dropFromSearch(file)) return { error: 'the local search could not be changed' };
-    for (const [key, value] of [['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ...p.read.map((r) => ['from.read', r])]) {
+    for (const [key, value] of [['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ['from.weekly', String(p.weekly)], ...p.read.map((r) => ['from.read', r])]) {
       if (git('config', '--file', file, '--add', key, value).status !== 0) return { error: `${file} could not be written` };
     }
   }
@@ -173,6 +173,34 @@ function connectedFolder(project) {
   let folder;
   try { folder = JSON.parse(fs.readFileSync(projectSettings(project), 'utf8')).env.LUNA_VAULT_PATH; } catch { return null; }
   return typeof folder === 'string' ? folder : null;
+}
+
+function connection(project) {
+  const folder = connectedFolder(project);
+  const from = folder && settingsOf(folder);
+  if (!from) return folder ? { vault: folder, folder, read: [], team: false, pull: false, sessions: true, weekly: false, search: false } : null;
+  const all = (key) => git('config', '--file', from, '--get-all', key).stdout.split('\n').filter(Boolean);
+  const hooks = JSON.parse(fs.readFileSync(projectSettings(project), 'utf8')).hooks || {};
+  return {
+    vault: setting(from, 'from.vault'),
+    folder,
+    read: all('from.read'),
+    team: !folder.startsWith(setting(from, 'from.home') + path.sep),
+    pull: setting(from, 'from.pull') === 'true',
+    sessions: JSON.stringify(hooks.SessionEnd || []).includes('end-session-wiki.sh'),
+    weekly: setting(from, 'from.weekly') === 'true',
+    search: all('from.search').length > 0,
+  };
+}
+
+function preview(project, p, search) {
+  const now = connection(project);
+  const next = { vault: p.vault, read: p.read, team: Boolean(p.team), pull: Boolean(p.pull), sessions: p.sessions, weekly: Boolean(p.weekly), search };
+  const changes = Object.keys(next)
+    .map((id) => ({ id, from: now ? now[id] : null, to: next[id] }))
+    .filter((c) => JSON.stringify(c.from) !== JSON.stringify(c.to) && (now || (c.to !== false && c.to.length !== 0)));
+  const adds = p.state === 'template' ? [] : [...new Set([p.clone && p.vault, p.home, p.folder])].filter((f) => f && !fs.existsSync(f));
+  return { changes, adds, shared: p.shared };
 }
 
 const script = (name, args) => spawnSync(resolveBash(), [path.join(lib, name), ...args], { stdio: 'inherit' }).status === 0;
@@ -220,4 +248,4 @@ function settingsOf(folder) {
     .find((f) => id && setting(f, 'notes.project') === id && folder.startsWith(setting(f, 'from.vault') + path.sep)) || null;
 }
 
-module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, searchName, addToSearch };
+module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, preview, searchName, addToSearch };

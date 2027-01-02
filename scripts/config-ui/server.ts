@@ -46,6 +46,7 @@ import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
+import { listFolders } from "./folders";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
 import { trackerKind } from "./status-tracker";
@@ -1151,6 +1152,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         remoting ??= remoteSetup({ env, script: env.CONFIG_UI_REMOTE_SETUP || join(stationRoot(root), "scripts", "remote-setup", "remote-setup.sh"), cwd: env.CONFIG_UI_REMOTE_SETUP ? root : stationRoot(root), timeoutMs: opts.remoteTimeoutMs ?? REMOTE_TIMEOUT_MS, redact: redactOut })
           .finally(() => { remoting = null; });
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
+      }
+      if (path === "/api/folders") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const found = listFolders(env, new URL(req.url).searchParams.get("at"));
+        return json(found, "error" in found ? 400 : 200);
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }

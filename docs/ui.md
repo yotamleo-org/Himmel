@@ -100,6 +100,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
+| Folder chooser | `/api/folders?at=<folder>` | `scripts/config-ui/folders.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 
 `node scripts/himmelctl/bin.js ui --help` lists the flags; [himmelctl.md](himmelctl.md) tabulates them.

@@ -220,4 +220,36 @@ ok "l: sessions go to the team only when that is chosen, without a path of this 
 in_project "$p4" vault connect --no-sessions || { cat "$work/out" >&2; fail "m: connect without a folder failed"; }
 [ "$(connected "$p4")" = "$HOME/Notes/Himmel/projects/p4" ] || fail "m: connected to $(connected "$p4")"
 jq -e '[.hooks.SessionEnd[]?] == []' "$p4/.claude/settings.local.json" >/dev/null || fail "m: a note would still be written"
+
+vault5="$work/vault5"; new_vault "$vault5"; p5="$work/p5"; new_repo "$p5"
+install "$p5" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "n: the install failed"; }
+told() { tail -n 1 "$work/out" | sed "s|$vault5|VAULT|g" | jq -e "$1" >/dev/null || { cat "$work/out" >&2; fail "$2"; }; }
+in_project "$p5" vault connect "$vault5" --read Diary --dry-run --json || fail "n: the preview failed"
+told '[.changes[].id] == ["vault", "read", "sessions"] and .changes[0] == {id: "vault", from: null, to: "VAULT"} and .adds == ["VAULT/Himmel"] and .shared == false' "n: the preview does not name what changes"
+[ ! -e "$vault5/Himmel" ] || fail "n: the preview wrote something"
+in_project "$p5" vault connect "$vault5" --read Diary --json || fail "n: the connect failed"
+told '.connected == {vault: "VAULT", folder: "VAULT/Himmel/projects/p5", read: ["Diary"], team: false, pull: false, sessions: true, weekly: false, search: false}' "n: the answer does not say what is connected"
+in_project "$p5" vault connect "$vault5" --read Diary --no-sessions --dry-run --json || fail "n: the second preview failed"
+told '. == {changes: [{id: "sessions", from: true, to: false}], adds: [], shared: false}' "n: the second preview names more than the one change"
+in_project "$p5" vault connect "$vault5/nothing" --json && fail "n: a folder that is not there was connected"
+told '.error | test("there is no folder")' "n: the refusal is not told"
+in_project "$p5" vault disconnect --json || fail "n: disconnect failed"
+told '.connected == null' "n: the answer still names a connection"
+ok "n: the page gets what would change, what is connected and why something was refused"
+
+printf 'see [[List]] and [[Gone]]\n' > "$vault5/Diary/three.md"; before=$(sums "$vault5"); report="$vault5/Himmel/Weekly check of vault5.md"
+in_project "$p5" vault connect "$vault5" --weekly-check --json || fail "o: connect with the weekly check failed"
+told '.connected.weekly' "o: the answer does not name the weekly check"
+HIMMEL_DETACH_INLINE=1 hint "$p5" o
+{ grep -q 'Diary/three[.]md.*Gone' "$report" && grep -q 'Diary/one[.]md' "$report" && grep -q 'leads* nowhere: 1$' "$report" && grep -q 'links to: 2$' "$report"; } || { cat "$report" >&2; fail "o: the report does not name the dead link and the notes nothing links to"; }
+[ "$(sums "$vault5")" = "$before" ] || fail "o: the check changed a note"
+printf 'still here\n' >> "$report"
+HIMMEL_DETACH_INLINE=1 hint "$p5" o
+grep -q 'still here' "$report" || fail "o: the check ran again in the same week"
+said "$report" "o: the agent is not told the report"
+touch -t 202601010000 "$report"
+HIMMEL_DETACH_INLINE=1 hint "$p5" o
+grep -q 'still here' "$report" && fail "o: the check did not run after a week"
+ok "o: once a week a report names dead links and notes nothing links to, and no note changes"
+
 ok "m: a new notes folder, and looking up without writing"
