@@ -89,15 +89,15 @@ class Folders:
         top = self.session
         while top and not os.path.lexists(os.path.join(top, '.git')):
             top = os.path.dirname(top) if os.path.dirname(top) != top else ''
+        self.project = top if top != HOME else ''
         self.bases = list(dict.fromkeys(b for b in (self.session, top) if b))
         self.names = NOTHING
         self.starts = []
 
     def look_around(self):
         """The names of the left-out folders in the project, and where a path can start."""
-        top = self.bases[-1] if len(self.bases) > 1 or os.path.lexists(os.path.join(self.session, '.git')) else ''
         names = []
-        for folder, below, _ in os.walk(top) if top and top != HOME else ():
+        for folder, below, _ in os.walk(self.project) if self.project else ():
             here = [n for n in below if self.left_out(os.path.join(folder, n))]
             names += here
             below[:] = [n for n in below if n not in here and n not in ('.git', 'node_modules')

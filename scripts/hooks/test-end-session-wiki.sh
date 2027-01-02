@@ -1367,6 +1367,12 @@ wrote my-health/x.md and health.md
 > [!note]- Raw conversation
 type: session
 EOF
+if [ "$(printf 'see /tmp\nwrote %s/x.md\n' "$SB/far/away/Listed One" | python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One" "")" = "see /tmp
+(folder left out)" ]; then
+    pass "without a session folder the listed folders are still left out"
+else
+    fail "without a session folder the filter does not work"
+fi
 rm -rf "$SB"
 
 no_note_line="no session note: this session ran inside a folder marked to stay out of the notes"
