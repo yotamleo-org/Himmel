@@ -174,6 +174,8 @@ def fetch(url):
     page = Fetcher.get(url, timeout=TIMEOUT_S, stealthy_headers=True)
     if page.status != 200:
         raise RuntimeError(f"HTTP {page.status}")
+    if "/comments/" not in urlparse(str(page.url)).path:
+        raise RuntimeError("the address does not lead to a post")
     return page.body.decode("utf-8", "replace") if isinstance(page.body, bytes) else str(page.body)
 
 

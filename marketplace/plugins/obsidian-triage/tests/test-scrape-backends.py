@@ -598,12 +598,12 @@ REDDIT_PAGE = (Path(__file__).parent / "fixtures" / "reddit-scrapling" / "post.h
 
 
 class PlainFetcher:
-    calls, answer = [], REDDIT_PAGE
+    calls, answer, lands = [], REDDIT_PAGE, "https://www.reddit.com/r/trains/comments/abc1/which_train/?share_id=x"
 
     @classmethod
     def get(cls, url, **kw):
         cls.calls.append((url, kw))
-        return types.SimpleNamespace(status=200, body=cls.answer.encode())
+        return types.SimpleNamespace(status=200, url=cls.lands, body=cls.answer.encode())
 
 
 real_scrapling = {k: sys.modules.get(k) for k in ("scrapling", "scrapling.fetchers")}
@@ -628,6 +628,12 @@ deny = "www.reddit.com/r/trains/**"
 mod.process_clip(make_clip(SHARE), False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5),
                  mod.UrlRules(deny=[(deny, mod._glob_to_regex(mod._norm_target(deny, True)[0]))]))
 check("reddit: a deny rule for the group holds for its share links", PlainFetcher.calls == [])
+PlainFetcher.lands = "https://www.reddit.com/r/trains/"
+p = make_clip(SHARE)
+glyph, msg, _ = mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())
+check("reddit: a dead share link, led to the group's front page, saves no stranger's post",
+      glyph == "~" and "does not lead to a post" in msg and "Which train?" not in p.read_text("utf-8"))
+PlainFetcher.lands = "https://www.reddit.com/r/trains/comments/abc1/which_train/"
 PlainFetcher.answer = "<html><body>nothing here</body></html>"
 try:
     mod.LocalHeadlessClient().scrape("https://www.reddit.com/r/trains/comments/abc1/which_train")
