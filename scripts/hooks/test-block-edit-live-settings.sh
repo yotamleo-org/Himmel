@@ -155,6 +155,7 @@ mkdir -p "$WT2/src2/.claude" "$WT2/src" "$WT2/srcloc/.claude"
 printf '{}\n' > "$WT2/src2/.claude/settings.json"
 printf '{}\n' > "$WT2/srcloc/.claude/settings.local.json"
 printf 'x\n' > "$WT2/src/a.txt"
+SJ=/tmp/s/settings.json
 rows_both() {
     local n=$1 cmd afs=append
     afs=${afs}FileSync
@@ -1325,9 +1326,7 @@ assert_rc "289 echo x > dlink/other.txt. allows" 0 \
     "$(bash_rc_of "$WT2" 'echo x > dlink/other.txt.')"
 assert_rc "290 echo x > .claude/settings.json. in a worktree's OWN .claude allows" 0 \
     "$(bash_rc_of "$WT2" 'echo x > .claude/settings.json.')"
-fi
 
-if _part b; then
 assert_rc "295 rg -ln foo \$HOME/.claude/skills (flag cluster, not ln) allows" 0 \
     "$(bash_rc_of "$PRIMARY" 'rg -ln foo $HOME/.claude/skills' HOME="$FAKEHOME")"
 assert_rc "296 grep -ln foo \$HOME/.claude/skills allows" 0 \
@@ -1545,7 +1544,6 @@ assert_rc "389 /opt/t/plant --into=~/.claude x denies" 2 \
 assert_rc "390 nested worktree \$L -sf X ../../ -b denies" 2 \
     "$(bash_rc_of "$NESTED_WT" '$L -sf X ../../ -b')"
 
-SJ=/tmp/s/settings.json
 assert_rc "391 nested worktree ln -sf \$SJ ~/.c?aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c?aude" HOME="$FAKEHOME")"
 assert_rc "392 nested worktree ln -sf \$SJ ~/.cl*/ denies" 2 \
@@ -1707,7 +1705,9 @@ assert_rc "486 nested worktree ln -sf \$SJ ~/.c+(l)aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c+(l)aude" HOME="$FAKEHOME")"
 assert_rc "487 nested worktree ln -sf \$SJ ~/.!(c)laude allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.!(c)laude" HOME="$FAKEHOME")"
+fi
 
+if _part b; then
 assert_rc "457 nested worktree timeout .5 /opt/t/plant x ~/.claude/ denies" 2 \
     "$(bash_rc_of "$NESTED_WT" 'timeout .5 /opt/t/plant x ~/.claude/' HOME="$FAKEHOME")"
 assert_rc "458 nested worktree timeout inf /opt/t/plant x ~/.claude/ denies" 2 \
