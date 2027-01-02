@@ -61,8 +61,8 @@ opener_ok() {
     [ "$rel" != "$p" ] || [ -z "$ROOT" ] || return 1
     case $rel in /usr/local/bin/*) ;; *) return 1 ;; esac
     [ -f "$p" ] && [ -x "$p" ] || return 1
-    real=$(readlink -f -- "$p") || return 1 # prim-ok: self-contained root-owned op, sources no libs # gnu-ok: Linux only
-    [ "$(dirname -- "$real")" = "$(readlink -f -- "$ROOT/usr/local/bin")" ] || return 1 # prim-ok: self-contained root-owned op # gnu-ok: Linux only
+    real=$(readlink -f -- "$p") || return 1 # gnu-ok: Linux only
+    [ "$(dirname -- "$real")" = "$(readlink -f -- "$ROOT/usr/local/bin")" ] || return 1 # gnu-ok: Linux only
     read -r owner mode < <(stat -c "%u %a" "$real" 2>/dev/null) || return 1 # gnu-ok: Linux only
     [ "$owner" = "$WANT_UID" ] || return 1
     [ $((8#$mode & 8#022)) -eq 0 ]

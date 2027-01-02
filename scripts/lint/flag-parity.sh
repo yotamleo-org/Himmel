@@ -168,7 +168,6 @@ case "$mode" in
 esac
 if [ "$mode" != all ]; then
   awk -F'\t' 'FILENAME == ARGV[1] { t[$0] = 1; next } ($1 in t) || ($2 in t)' "$tmp/touched" "$tmp/drift" > "$tmp/scoped"
-  # prim-ok: scratch file inside this run's private tmpdir, no reader to protect
   mv "$tmp/scoped" "$tmp/drift"
 fi
 

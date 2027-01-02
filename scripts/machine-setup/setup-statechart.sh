@@ -138,7 +138,7 @@ fetch_jar() {
     return 1
   fi
   chmod 0644 "$TMP_JAR" || return 1
-  mv "$TMP_JAR" "$JAR" || { # prim-ok: same-directory rename after the sha256 check, so a failed download keeps the old jar
+  mv "$TMP_JAR" "$JAR" || {
 
     echo "statechart: cannot move the verified jar to $JAR" >&2
     return 1
@@ -153,7 +153,7 @@ write_env() {
   esac
   tmp="$(mktemp "$DATA_ROOT/.env.XXXXXX")" || return 1
   if ! { printf "JAVA='%s'\n" "$JAVA_PATH"; printf "TLA2TOOLS='%s'\n" "$JAR"; } > "$tmp" \
-    || ! mv "$tmp" "$ENV_FILE"; then # prim-ok: same-directory rename of a fully written temp file
+    || ! mv "$tmp" "$ENV_FILE"; then
     rm -f "$tmp"
     echo "statechart: cannot write $ENV_FILE" >&2
     return 1
