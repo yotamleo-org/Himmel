@@ -9,6 +9,10 @@ cd "$(dirname "$0")/../.." || exit 1
 . scripts/lib/prim.sh || exit 1
 scratch=$(tmpdir) || exit 1
 trap 'rm -rf "$scratch"' EXIT
+if ! { git diff --binary HEAD > "$scratch/edits" && git clone -q --local --no-hardlinks . "$scratch/own" && cd "$scratch/own"; }; then
+    echo "FAIL: no checkout of its own" >&2; exit 1
+fi
+if [ -s "$scratch/edits" ]; then git apply "$scratch/edits" || exit 1; fi
 RUN=scripts/evidence/rerun-drivers.sh
 
 pass=0
