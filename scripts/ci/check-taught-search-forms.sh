@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # check-taught-search-forms.sh — every search command himmel TEACHES must be a form
-# that runs. A bare `qmd query|search|vsearch` is refused by block-bare-qmd-query.sh, and a session
-# that copies a taught form that gets refused falls back to searching by hand.
+# that ends. A bare `qmd query|search|vsearch` has no time limit.
 #
 #   check-taught-search-forms.sh            scan the taught files (list below), from the repo root
 #   check-taught-search-forms.sh FILE...    scan these files whole (the test plants a bare form this way)

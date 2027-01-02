@@ -269,8 +269,8 @@ gathering, per the rule below.>
 > quoted flag values, nested `bash -c` to depth 4, assignment prefixes, `eval`,
 > `--`, backslash-newline, heredoc, and padding for timing) apply to any seed.
 > The deny-side **families reachable through `--seeds-file`** are
-> primary-write (via `@PRIMARY@`), bare-qmd-query, graphify egress,
-> live-settings writes and env-prefix chokepoints. The **destructive-command**
+> primary-write (via `@PRIMARY@`), graphify egress and
+> live-settings writes. The **destructive-command**
 > family (`rm -rf`, `find -delete`) is intentionally NOT seedable from any
 > committed file here: the classifier stopped its authoring during the
 > generator's own build, so it was dropped rather than routed around. A judge
@@ -375,7 +375,7 @@ gathering, per the rule below.>
 > (its ticket carries a `residual-depth-<n>` label), record its residuals as a PR
 > comment, and file a ticket only for a High, a security or a data-loss residual.
 > On EVERY verdict whose residual lines cite tickets, pass `--residual-of <the
-> PR's ticket key>` to `write-verdict.sh` (or `verdict-go.sh`): an unlabelled
+> PR's ticket key>` to `write-verdict.sh`: an unlabelled
 > parent stamps depth 1, which starts the chain. It stamps
 > `residual-depth-<n+1>` on each ticket your residual lines cite, and
 > `next-dispatchable.sh` holds depth 1 and above back until the chief records

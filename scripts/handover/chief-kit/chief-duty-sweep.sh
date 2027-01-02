@@ -289,7 +289,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     ask=$(printf '%s\n' "$st" | sed -n 's/^ask //p')
     rd=$(printf '%s\n' "$st" | sed -n 's/^ready //p')
     if [ -n "$ask" ]; then
-        legitems="$legitems$(printf 'DUTY answer-owed %s :: %s is the newest open ask in %s :: next: read %s, then reply by SendMessage, the bus, or t3-send.sh for a t3 lane' "$label" "$ask" "$(basename "$ldoc")" "$(q "$ldoc")")"$'\n'
+        legitems="$legitems$(printf 'DUTY answer-owed %s :: %s is the newest open ask in %s :: next: read %s, then reply by SendMessage, or t3-send.sh for a t3 lane' "$label" "$ask" "$(basename "$ldoc")" "$(q "$ldoc")")"$'\n'
     fi
     [ -n "$rd" ] && [ "$prs_ok" = 1 ] || continue
     pr="${rd%% *}"; head="${rd#* }"
@@ -333,7 +333,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
             legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
         else
-            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return; if it ruled, save that verdict under the id %s (bash %s/verdict-go.sh prints the arguments); else send it out again with one Agent call from: python3 -I %s/gen-judge-brief.py %s --chief %s --dispatch-json' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$jpq" "$(q "$kit")" "$(q "$kit")" "$(q "$jpspec")" "$(q "${CHIEF_SESSION_NAME:-${HIMMEL_BUS_NAME:-chief}}")")"$'\n'
+            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; this head waits for it :: next: read the judge'"'"'s return; if it ruled, save that verdict under the id %s with bash %s/write-verdict.sh (its header lists the arguments); else send it out again with one Agent call from: python3 -I %s/gen-judge-brief.py %s --chief %s --dispatch-json' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$jpq" "$(q "$kit")" "$(q "$kit")" "$(q "$jpspec")" "$(q "${CHIEF_SESSION_NAME:-chief}")")"$'\n'
         fi
         continue
     fi
@@ -416,10 +416,8 @@ while IFS=$'\t' read -r label ldoc lane; do
                 continue ;;
         esac
     fi
-    qkit=$(q "$kit")
-    if [ "$lane" = native ]; then
-        nx="bash $qkit/auto-go.sh --dry-run --doc $(q "$doc") --fleet $(q "$from") --worker $label $pr $head"
-    elif ct=$(doc_contract "$ldoc") && [ -n "$ct" ]; then
+    qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
+    if [ -n "$ct" ]; then
         nx="$(contract_compare "$ct" "$pr")bash $qkit/ready-check.sh --contract $ct $pr $head, then the judge or trust review, then bash $qkit/go.sh --contract $ct $pr $head (merges.md)"
     else
         nx="$(contract_find "$pr" "$ldoc")ready-check.sh and, after the judge or trust review, go.sh in $qkit, both with --contract yes or --contract no before $pr $head (merges.md)"
@@ -445,7 +443,7 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
         [ -n "$pr" ] || continue
         [ "$draft" = false ] && [ "$fork" = false ] && [ "$base" = main ] || continue
         case "$pr" in ''|*[!0-9]*) continue ;; esac
-        printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$' || continue
+        grep -qE '^[0-9a-f]{40}$' <<< "$head" || continue
         row=$(jq -r --arg h "$head" '
             [ .[] | select(.name == "CI" and .event == "pull_request" and .head_sha == $h) ] | sort_by(.created_at) as $r
             | if ($r | length) < 2 then empty
@@ -536,7 +534,7 @@ fi
 dispo=$(cat "$dispo_path" 2>/dev/null) || dispo=""  # swallow-ok: an unreadable copy reads as unread below
 if [ -n "$dispo" ]; then
     dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || stat -f %m "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
-    if [ "$dispo_age" -gt 1800 ] || printf '%s\n' "$dispo" | grep -qE 'open PRs unknown|core-check failed'; then dispo=""; fi
+    if [ "$dispo_age" -gt 1800 ] || grep -qE 'open PRs unknown|core-check failed' <<< "$dispo"; then dispo=""; fi
 fi
 [ -n "$dispo" ] || unread "pool"
 if [ -n "$dispo" ]; then
@@ -555,17 +553,17 @@ if [ -n "$dispo" ]; then
             t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
             while IFS=$'\t' read -r t3_id t3_doc; do
                 [ -n "$t3_id" ] || continue
-                printf '%s\n' "$t3_ids" | grep -qxF -- "$t3_id" || continue
+                grep -qxF -- "$t3_id" <<< "$t3_ids" || continue
                 case "$(basename "$t3_doc")" in [A-Za-z]*-[0-9]*-N[0-9]*-t3-*) ;; *) continue ;; esac
                 t3_live="$t3_live$(ticket_key "$(basename "$t3_doc")") "
             done <<< "$t3_rows"
         fi
-        dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|CLOUD|DESIGN|SERIES).*)$/\1 \2/p' | while read -r key rest; do
+        dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|DESIGN|SERIES).*)$/\1 \2/p' | while read -r key rest; do
             case "$t3_live" in (*" $key "*) continue ;; esac
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue
             grep -qE '^status: "To Do"' "$mf" 2>/dev/null || continue
-            grep -E '^labels:' "$mf" 2>/dev/null | grep -q '"operator-directed"' || continue
+            grep -qE '^labels:.*"operator-directed"' "$mf" 2>/dev/null || continue
             printf 'DUTY dispatch-owed %s :: operator-directed To Do ticket, the dispatcher says %s :: next: bash %s/next-dispatchable.sh --doc %s --workers-from %s --why, then dispatch it\n' "$key" "$rest" "$(q "$kit")" "$(q "$doc")" "$(q "$from")"
         done)
         items="$items$dispatch_lines"$'\n'
@@ -723,7 +721,7 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
                     PARKED-*)
                         blocker="owner parked ($omark)" ;;
                     *)
-                        if printf '%s' "$lb" | grep -qi 'operator'; then blocker="an operator ask"
+                        if grep -qi 'operator' <<< "$lb"; then blocker="an operator ask"
                         elif [ "$omark" = LIVE ]; then blocker="worker idle (last marker LIVE)"
                         else blocker="none named (last marker $omark)"; fi ;;
                 esac
@@ -740,7 +738,7 @@ if [ "$held_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
             case "$htrig" in done:?*) ;; *) continue ;; esac
             hkey="${htrig#done:}"
             [ -z "$(live_owner "$hkey")" ] || continue
-            printf '%s\n' "$dispo" | grep -qE "^# disposition $hkey listed " && continue
+            grep -qE "^# disposition $hkey listed " <<< "$dispo" && continue
             [ -d "${mirror:-}" ] || continue
             [ ! -e "$mirror/$hkey.md" ] || [ -r "$mirror/$hkey.md" ] || continue
             ! grep -qs '^statusCategory: "Done"' "$mirror/$hkey.md" || continue

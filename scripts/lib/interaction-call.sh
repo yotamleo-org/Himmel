@@ -406,7 +406,7 @@ _ic_cleanup() {
 _ic_mkcall() {
     local real="$1" out
     _IC_DIRPATH=""
-    _ic_budget 1 "$2"
+    _ic_budget 4 "$2"
     [ "$_IC_B" -ge 1 ] || return 1
     out=$(_IC_OUT="" _ic_bounded "$_IC_B" 1 _ic_step_mkcall "$real") || true
     out=${out%%"$_IC_NL"*}
@@ -798,7 +798,7 @@ interaction_call() {
     fi
     _IC_NCAP=0 _IC_UNTERM=0 _IC_CAPOK=0 _CAPL=()
     if [ "$started" -eq 1 ]; then
-        _ic_budget 1 5
+        _ic_budget 4 5
         if [ "$_IC_B" -ge 1 ]; then
             _IC_OUT=""
             _ic_bounded "$_IC_B" 1 _ic_step_capread "$_IC_DIRPATH/cap" "$_IC_DIRPATH/cap.copy" "$_IC_DIRPATH/cap.state" || true

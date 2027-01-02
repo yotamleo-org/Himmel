@@ -17,7 +17,6 @@ no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/coderabbit-green.mjs
 no-session scripts/cr/coderabbit-local.mjs
 no-session scripts/cr/impacted-suites.sh
-no-session scripts/evidence/drivers/himmel/10113.sh
 no-session scripts/evidence/drivers/himmel/10318.sh
 no-session scripts/evidence/drivers/himmel/10568.sh
 no-session scripts/evidence/drivers/himmel/10667.sh
@@ -25,7 +24,6 @@ no-session scripts/evidence/drivers/himmel/11096.sh
 no-session scripts/evidence/drivers/himmel/11433.sh
 no-session scripts/evidence/drivers/himmel/11645.sh
 no-session scripts/evidence/drivers/himmel/12153.sh
-no-session scripts/evidence/drivers/himmel/12779.sh
 no-session scripts/evidence/drivers/himmel/12802.sh
 no-session scripts/evidence/drivers/himmel/12803.sh
 no-session scripts/evidence/drivers/himmel/12814.sh
@@ -46,6 +44,7 @@ no-session scripts/eval/lane-quality/prune-history.sh
 no-session scripts/eval/sandbox-poc/probe.sh
 no-session scripts/eval/worktree-latency-curve.sh
 no-session scripts/eval/review-panel/run.sh
+no-session scripts/handover/own-review.py
 no-session scripts/himmel/build-phase-program.sh
 no-session scripts/release/changelog-pr.sh
 no-session scripts/verify/t1.sh

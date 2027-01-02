@@ -39,7 +39,7 @@ row (bison, gcc and libc6-dev for the bwk awk build, cron, python-is-python3 for
 two pinned + sha256); jq 1.8.2 (pinned + sha256, in /usr/local/bin ahead of apt's 1.7,
 which cannot compile the bash-ast engine's jq programs); node (one exact nodejs.org release, sha256
 pinned in the Dockerfile), bun (pinned to `.bun-version`, sha256), gitleaks (pinned +
-sha256), pre-commit 4.7.0, shellcheck-py 0.11.0.1 first on PATH. A `runner` user, uid/gid
+sha256), pre-commit 4.7.0, shellcheck-py 0.12.0.1 first on PATH. A `runner` user, uid/gid
 1001 like the hosted runner's, with passwordless sudo, so jobs need not run as root.
 
 ## Pinning decisions
@@ -61,7 +61,7 @@ Eight Linux jobs run in the image, and `guard-corpus-full` of `proofs-nightly.ym
 block-form `container:` whose image is
 
 ```yaml
-image: ${{ !(<fork or dependabot>[ || <self-hosted route>]) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:<digest>') || '' }}
+image: ${{ !(<fork>[ || <self-hosted route>]) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:<digest>') || '' }}
 ```
 
 with `credentials:` from `github.actor` / `github.token` (check-no-secrets.sh refuses a
@@ -75,12 +75,14 @@ image's `runner` user) and `--privileged` where bwrap needs user namespaces (`ci
   no job container), so the job runs on the host with its old setup steps. Those steps are
   gated `!job.container.id`; the few container-only steps (start `atd`, the image's
   gitleaks and shellcheck pins) are gated `job.container.id`.
-- **Who falls back:** a fork PR and a `dependabot[bot]` run. Both get a read-only
-  `GITHUB_TOKEN` and no secrets
-  ([automatic token authentication](https://docs.github.com/en/actions/security-for-github-actions/security-guides/automatic-token-authentication#permissions-for-the-github_token),
-  [Dependabot on Actions](https://docs.github.com/en/code-security/dependabot/troubleshooting-dependabot/troubleshooting-dependabot-on-github-actions)),
-  so they are not counted on to pull a private package; they run the host path instead of
-  a red job. `shell-unit-shard` also falls back on its self-hosted routes
+- **Who falls back:** a fork PR. It gets a read-only `GITHUB_TOKEN` and no secrets
+  ([automatic token authentication](https://docs.github.com/en/actions/security-for-github-actions/security-guides/automatic-token-authentication#permissions-for-the-github_token)),
+  so it is not counted on to pull a private package; it runs the host path instead of
+  a red job. A `dependabot[bot]` run has a read-only token too, but the job's own
+  `packages: read` applies to it
+  ([runs triggered by Dependabot](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)),
+  so it uses the image: on the host its tests failed for missing or other tools,
+  whatever the update was. `shell-unit-shard` also falls back on its self-hosted routes
   (`vars.HIMMEL_VM_RUNNER`, `vars.CI_GCP`), which run on the VM itself.
 - **Override:** `vars.CI_IMAGE` replaces the default ref for owner runs (never for a fork).
   Only a repo admin can set it, and it may name a tag: an accepted risk, since the same

@@ -67,7 +67,7 @@ pair() {
   node -e '
     const P = require(process.argv[1]), reg = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
     const ctx = P.context({ root: ".", branch: "b", head: "h", slotJson: null, baseRegistry: reg, families: [], originUrl: "" });
-    console.log(P.dispatch(ctx, "claude-pair", reg).attempts[0].model);' "$T/scripts/cr/critic-pair.cjs" "$ROWS" 2>&1 | grep -v '^ *at '
+    console.log(P.dispatch(ctx, "claude-pair", reg).attempts[0].model);' "$T/scripts/handover/critic-pair.cjs" "$ROWS" 2>&1 | grep -v '^ *at '
 }
 is "the floor review starts and records main's Opus" "$(floor)" "claude-opus-8-8 claude-opus-8-8"
 is "the pair record names main's Opus" "$(pair)" claude-opus-8-8

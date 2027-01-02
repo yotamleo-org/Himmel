@@ -49,11 +49,6 @@ Read on demand: `worker-preface.md` names this file when a command is refused or
 - **Never pipe into a gate script.** Write the input to a file with `Write`,
   then pass it as an argument if the script takes one; otherwise pipe into
   the bare unquoted literal only — never `printf ... | bash "..."`.
-- **Editing or searching a file that merely names a seam variable** (an
-  `unset` or `-u` beside a `scripts/` path in the command text) is refused by
-  `block-chokepoint-env-prefix` as if it were an env prefix. Use the Edit
-  tool, or `Write` the script to your scratchpad and run it as
-  `python3 -I <file>`; do not reshape the refused command.
 - Where the `/pr-check` skill itself prints a command to run, its spelling
   wins over this section — it is kept in sync with its own allow rules.
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
@@ -69,8 +64,7 @@ Read on demand: `worker-preface.md` names this file when a command is refused or
   with an absolute `<himmel_dir>` path (the `/pr-check` marker panel): retry it
   ONCE as the relative literal `bash scripts/cr/<script>.sh <args>` from the
   worktree root before it goes to the chief — only in a himmel
-  worktree root whose `scripts/cr/` matches the `HIMMEL_REPO` anchor's (the
-  condition `guard-pr-check-literal.sh` enforces); in an adopter or drifted
+  worktree root whose `scripts/cr/` matches the `HIMMEL_REPO` anchor's; in an adopter or drifted
   checkout keep the absolute spelling.
 - First choice for opening or updating a PR is
   `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`:
@@ -136,7 +130,7 @@ asks for it again.
 
 | Kind of change | The proof |
 |---|---|
-| A screen or flow a user sees | the journey through the real page, with a picture before and after |
+| A screen or flow a user sees | the journey through the real page, with pictures or a video before and after |
 | A command or program | the real command on a scratch install, its output before and after |
 | A repair | the fault shown happening, then the same run passing. A test that failed before stays as its regression test |
 | A removal | the flow that used the removed thing, working without it. Never a lasting test that it is gone |
@@ -144,6 +138,8 @@ asks for it again.
 | A new guard row or a scan | the harmful case refused and its harmless twin let through; a planted break turns the scan red |
 | Docs a person reads | none. A text a program or an agent reads (a rule, a skill) is not docs |
 
+Before and after go on the pull request with one tool, for pages and for code:
+[how to record and attach them](../../internals/pr-evidence.md#before-and-after-on-a-pull-request).
 Where before and after make no sense, one sentence names the other check and says why it fits. There are no
 classes to pick. A stand-in only where the real thing cannot be reached, and the text names it. A proof that
 cannot fail is no proof: the judge answers NO-GO, although no program refuses it.

@@ -78,19 +78,24 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" machine_pid=""
-fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
+failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
+broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
+fail() {
+    broke "$1" "$2"
+    if [ "$1" = tests ]; then tests_red=1; else small_red=1; fi
+}
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
+    if [ -n "$tail_pid" ]; then kill "$tail_pid" 2> /dev/null; fi
     if [ -f "$tmp/away/copy" ]; then bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away"; fi
     rm -rf "$tmp"
 }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'record_answers; exit 130' INT
+trap 'record_answers; exit 143' TERM
 
 texts() {
     export TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL
@@ -105,20 +110,20 @@ scan_range() {
     local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip found=0 f p out
     local -a drop=()
     mkdir -p "$scan/$texts" "$main" || die "no scratch directory"
-    out=$(git rev-list --min-parents=3 "$mb..$tip") || { fail secret-scan "the commits of the range cannot be read -> check the range"; return; }
+    out=$(git rev-list --min-parents=3 "$mb..$tip") || { broke secret-scan "the commits of the range cannot be read -> check the range"; return; }
     if [ -n "$out" ]; then
         fail secret-scan "the branch has a merge with more than two parents: ${out%%$'\n'*} -> make it again as merges of two branches each"
         return
     fi
     if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore > "$tmp/main.tar" &&
         tar -xf "$tmp/main.tar" -C "$main" && git init -q "$scan"; }; then
-        fail secret-scan "the scan cannot be set up -> check that main holds the two scanners"
+        broke secret-scan "the scan cannot be set up -> check that main holds the two scanners"
         return
     fi
     while IFS= read -r -d '' f; do
-        out=$(git ls-tree "$tip" -- ":(literal)$f") || { fail secret-scan "cannot read $f -> check the range"; return; }
+        out=$(git ls-tree "$tip" -- ":(literal)$f") || { broke secret-scan "cannot read $f -> check the range"; return; }
         case "$out" in 160000*) continue ;; esac
-        if ! { mkdir -p "$(dirname "$scan/$f")" && git cat-file blob "$tip:$f" > "$scan/$f"; }; then fail secret-scan "cannot copy $f -> check the range"; return; fi
+        if ! { mkdir -p "$(dirname "$scan/$f")" && git cat-file blob "$tip:$f" > "$scan/$f"; }; then broke secret-scan "cannot copy $f -> check the range"; return; fi
     done < "$tmp/heads"
     while IFS= read -r p; do
         case "$p" in "" | \#*) ;; *) drop+=(":(exclude,literal)$p") ;; esac
@@ -132,7 +137,7 @@ scan_range() {
         { echo "lines added in the range" && LC_ALL=C tr -d '\000' < "$tmp/patches" |
             awk '/^diff /{h=0} /^@@/{h=1; next} h && /^[+]/{print substr($0, 2)}'; } > "$scan/$texts/added" &&
         git -C "$scan" add -f -A && git -C "$scan" ls-files -z > "$tmp/scanned"; }; then
-        fail secret-scan "the texts of the range cannot be collected -> check the range"
+        broke secret-scan "the texts of the range cannot be collected -> check the range"
         return
     fi
     (cd "$scan" && GOMAXPROCS=2 gitleaks detect --no-git --no-banner --redact --config "$main/.gitleaks.toml" --source . > /dev/null 2>&1) || found=1
@@ -158,7 +163,7 @@ choose_tests() {
         function stem(p) { sub(/.*\//, "", p); sub(/\.(test|spec)\..*/, "", p); sub(/\.[^.]*$/, "", p); return p }
         function job(name) { if (!done[name]++) print (name ~ /\.sh$/ ? "shell" : "js") "\t" name > jobs }
         FILENAME == ARGV[1] { named[stem($0)]; changed[$0]; next }
-        FILENAME == ARGV[2] { if (($2 > 90 || $1 == long_when_rented) && !($1 in changed)) long[$1]; next }
+        FILENAME == ARGV[2] { if (($2 > 60 || $1 == long_when_rented) && !($1 in changed)) long[$1]; next }
         FILENAME == ARGV[3] {
             if ($1 in long) print $1 " (long)" > rest
             else if ($1 ~ /^package:/) package[substr($1, 9) "/"]
@@ -175,25 +180,30 @@ choose_tests() {
 }
 left_to_github() { printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"; }
 lint_open() { lint_why="$lint_why${lint_why:+; }$1"; }
+failed_lints() {
+    awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed "s#$tmp/merged/##g; s/^/    /"
+}
 show_lint() {
     linted=1
     fail lint "GitHub will refuse these lines:"
-    awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed "s#$tmp/merged/##g; s/^/    /"
+    failed_lints "$1"
 }
 join_main() {
     local tree joined
-    tree=$(git merge-tree --write-tree "$newest" "$tip" 2>&1) || { fail lint "the change cannot be merged with $db at ${newest:0:12} -> git merge origin/$db"; return 1; }
+    tree=$(git merge-tree --write-tree "$newest" "$tip" 2>&1) || { broke lint "the change cannot be merged with $db at ${newest:0:12} -> git merge origin/$db"; return 1; }
     joined=$(git -c user.name=himmel -c user.email=himmel@localhost commit-tree "$tree" -p "$newest" -p "$tip" -m joined) &&
         git clone -q --shared --no-checkout . "$tmp/merged" && git -C "$tmp/merged" checkout -q --detach "$joined" && return
-    fail lint "the change joined with $db cannot be checked out"
+    broke lint "the change joined with $db cannot be checked out"
     return 1
 }
 lint_runs() { (cd "$tmp/merged" && bash "$tmp/lint-changed.sh" "$tmp/lint" HEAD^1 HEAD^1 "$@") < /dev/null > "$tmp/linted" 2>&1; }
 light_lints() {
     join_main || return
-    git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { fail lint "main has no scripts/ci/lint-changed.sh"; return; }
+    git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { broke lint "main has no scripts/ci/lint-changed.sh"; return; }
     if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi
-    if grep -q '^FAIL ' "$tmp/linted"; then show_lint "$tmp/linted"; else fail lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
+    if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$tmp/linted"; then show_lint "$tmp/linted"
+    elif grep -q '^FAIL ' "$tmp/linted"; then broke lint "a lint could not run:"; failed_lints "$tmp/linted"
+    else broke lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
 }
 shellcheck_with() {
     if PATH="$1:$PATH" lint_runs shell-lint; then linted=1; pass lint
@@ -210,7 +220,12 @@ shellcheck_away() {
     [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" != boat ] || worktree=$PWD
     host=$(cd "$tmp/merged" && bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" "$worktree" 2> "$tmp/away.said") || rc=$?
     case "$rc" in
-        0) SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"
+        0) echo "NOTE lint: ShellCheck runs on $host now"
+            : > "$tmp/away/waits"
+            tail -f "$tmp/away/waits" > >(while IFS= read -r one; do echo "NOTE lint: $one"; done) 2> /dev/null &
+            tail_pid=$!
+            SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"
+            kill "$tail_pid" 2> /dev/null; tail_pid=""
             [ ! -s "$tmp/away/left" ] || echo "NOTE lint: ShellCheck read the files of this change; the files that load them are read on GitHub"
             bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
         3) shellcheck_here ;;
@@ -242,8 +257,9 @@ judge_lint() {
 }
 show_red() {
     local log=${1//\//_}.log
-    if [ -f "$tmp/out/logs/$log" ]; then tail -n 40 "$tmp/out/logs/$log"
-    else awk -v s="$1" 'FNR == 1 { show = 0 } /^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log | tail -n 40; fi | sed 's/^/    /'
+    if [ -f "$tmp/out/logs/$log" ]; then cat "$tmp/out/logs/$log"
+    else awk -v s="$1" 'FNR == 1 { show = 0 } /^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log; fi |
+        awk '{ line[NR] = $0 } END { for (i = 1; i <= NR; i++) if (i > NR - 40 || (line[i] ~ /(^|[| ])(FAIL|not ok)([: ]|$)/ && ++shown <= 10)) print "    " line[i] }'
 }
 no_git_copy() {
     grep -qF -- "/$1 asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy" "$tmp/out"/logs/*.log
@@ -263,12 +279,16 @@ end_machine() {
 }
 run_tests() {
     local rc=0 waited=0 name verdict code why=""
-    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { fail tests "the tests of this change cannot be chosen"; return; }
+    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { tests_at=github; broke tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
-    if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
-    sed -n 's/^\([^ ]*[.]sh\) (long)$/\1/p' "$tmp/rest" > "$tmp/at-github" || { fail tests "cannot list what is left to GitHub"; return; }
-    if [ "$linted" = 0 ]; then printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }; fi
+    if [ -s "$tmp/jobs" ]; then
+        tests_at=github
+        printf 'NOTE tests: this change starts %s\n' "$(cut -f2 "$tmp/jobs" | paste -sd ' ' -)"
+    else pass "tests (none for a rented machine)"
+    fi
+    sed -n 's/^\([^ ]*[.]sh\) (long)$/\1/p' "$tmp/rest" > "$tmp/at-github" || { broke tests "cannot list what is left to GitHub"; return; }
+    if [ "$linted" = 0 ]; then printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { broke lint "cannot ask for it"; return; }; fi
     [ -s "$tmp/jobs" ] || return 0
     bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --at-github "$tmp/at-github" --jobs 8 --js-jobs 4 \
         --boat-secs 520 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
@@ -286,8 +306,10 @@ run_tests() {
     done
     wait "$machine_pid" || rc=$?
     machine_pid=""
-    if [ "$rc" = 2 ]; then fail tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
+    if [ "$rc" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
+        if [ "$tests_at" = github ] && grep -qE 'ask again after the push|[(]rule: guard[)]' "$tmp/machine" &&
+            [ -z "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ]; then push_first=1; fi
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
         return
     fi
@@ -313,13 +335,30 @@ run_tests() {
     [ "$failed" != 0 ] || [ "$tested" = 0 ] || pass "tests ($tested green on a rented machine)"
 }
 
+record_answers() {
+    local small=yes proof=yes
+    [ "$recorded" = 0 ] || return 0
+    recorded=1
+    if [ "$linted" = 0 ]; then small=none; fi
+    if [ "$small_red" = 1 ]; then small=no; fi
+    if [ "$tested" = 0 ] || [ -s "$tmp/open" ]; then proof=none; fi
+    if [ "$tests_red" = 1 ]; then proof=no; fi
+    set -- "small:$small:${lint_secs:-$SECONDS}"
+    if [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
+    timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1
+}
+
 if [ ! -f "$title" ] || [ ! -f "$body" ]; then die "supply --title-file and --body-file"; fi
 [ "$branch" != "$db" ] || die "need a feature branch"
 [ -z "$(git status --porcelain)" ] || die "commit or remove these first: $(git status --porcelain | head -n 5 | paste -sd ' ' -)"
 cp -- "$title" "$tmp/title" && cp -- "$body" "$tmp/body" || die "cannot read the title or the text"
 title_sum=$(sha256_hex "$tmp/title") && body_sum=$(sha256_hex "$tmp/body") && [ -n "$title_sum" ] && [ -n "$body_sum" ] || die "cannot hash the title and the text"
 cd "$(git rev-parse --show-toplevel)" || exit 2
-timeout 30 git fetch -q origin "+refs/heads/$db:refs/remotes/origin/$db" || die "cannot fetch $db"
+for try in 1 2 3; do
+    if timeout 30 git fetch -q origin "+refs/heads/$db:refs/remotes/origin/$db"; then break; fi
+    [ "$try" != 3 ] || die "cannot fetch $db"
+    sleep "$try"
+done
 newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newest" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
 rm -f "$cert" || die "cannot take back the old record"
@@ -327,8 +366,11 @@ texts
 scan_range
 light_lints
 [ "$failed" != 0 ] || shellcheck_away
+before_tests=$SECONDS
+[ "$linted" = 0 ] || lint_secs=$SECONDS
 [ "$failed" != 0 ] || run_tests
-[ "$failed$linted" != 00 ] || fail lint "ShellCheck has NOT RUN, and the upload waits for it: $lint_why -> run this check again when one of them answers"
+[ "$failed$linted" != 00 ] || broke lint "ShellCheck has NOT RUN, and the upload waits for it: $lint_why -> run this check again when one of them answers"
+record_answers
 if [ "$failed" = 0 ]; then
     [ "$(git rev-parse HEAD)" = "$tip" ] || die "the branch moved during the check"
     mkdir -p "${cert%/*}" && printf '%s\n' 'short 2' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
@@ -338,6 +380,7 @@ if [ "$failed" = 0 ]; then
         word="UPLOAD ALLOWED, TESTS NOT RUN:"
         [ "$tested" = 0 ] || word="UPLOAD ALLOWED, SOME TESTS NOT RUN:"
     fi
+    [ -z "$push_first" ] || word="UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again, then a rented machine takes the tests:"
     echo "$word $branch at ${tip:0:12} in ${SECONDS}s"
 else
     echo "RED $branch at ${tip:0:12} in ${SECONDS}s"

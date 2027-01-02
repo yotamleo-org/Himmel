@@ -8,12 +8,7 @@ thread itself with
 (`fixed <sha>` | `followup HIMMEL-<n>` | `rejected <why>`), `<primary>` the
 primary checkout, the value of `$HIMMEL_REPO` typed out as an absolute path
 (never relative, a worktree, `$CLAUDE_PROJECT_DIR` or the variable).
-`allow-thread-resolve.sh` auto-allows exactly that shape for
-`yotamleo-org/Himmel` as one literal command, reason in double or single
-quotes, so the classifier never sees it. A relative or worktree CLI path, or a
-reason outside the three forms, is denied with the corrected command for one
-retry; any other variation (chained, redirected, another repo, an extra flag)
-gets no allow. When the call is denied anyway the worker sends
+When the call is denied the worker sends
 `BLOCKED resolve <pr> <thread ids>`, and the waiter wakes you with
 `WAKE resolve <worker> pr=<n> threads=<ids>`. **The operator is never asked to
 resolve a thread:** it is yours, never an operator item. For each thread, check the fix, ticket or
@@ -56,27 +51,23 @@ the worker `cd`s out, sends `WRAPPED` and releases its lock. A merge that exits
 non-zero is not `MERGED`: send the worker the exit and reason instead, and it
 stays held. Native workers merge themselves on your GO.
 
-**Native workers: `go.sh` delivers the GO.** A himmel merge GO (plain or
-`--trust-reviewed`) is sent to the PR's worker as a himmel-bus record,
+**Native workers: `go.sh` prints the GO message.** A himmel merge GO (plain or
+`--trust-reviewed`) prints the message for the PR's worker,
 `GO <pr> <head> - merge with: bash <merge script> --jira-transition --go <GO file>`
 quoting the worker's token (your `workers:` span when usable, else its brief's RETASK line),
 through `chief-kit/go-deliver.sh`.
-Run `go.sh --doc <this chief doc>` (without it, the doc
-named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one line:
-`SENT <pr> <head8> to <label> bus=#<n>` (nothing more to do), or `NOT-SENT <pr> <head8> reason=<slug>`:
+Run `go.sh --doc <this chief doc>`. Before the GO path, `go.sh` prints one line,
+`NOT-SENT <pr> <head8> reason=<slug>`:
 - `no-chief-doc`, `no-manifest`, `no-manifest-worker`: the doc, its `.fleet.json` or a manifest
   row whose doc's newest `READY` or `MERGED` bullet names the PR is missing. Fix that and
   re-run `go.sh`, or send the GO by hand.
 - `lane-<lane>`: a non-native or unknown-lane worker; you merge for it (above).
 - `no-token <label>`: no usable token in your span or the brief; send the GO by hand.
-- `no-session <label> (<n> live matches)` or `bus-failed <why>`: `go.sh` then prints a
+- `by-hand <label>` or `no-session <label> (<n> live matches)`: `go.sh` then prints a
   `SENDMESSAGE to=<worker> :: <message>` line; send it as printed.
 - `no-library`: `go-deliver.sh` did not load; the GO stands, send it by hand.
 
-A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it.
-`chief-kit/verdict-go.sh` forwards `--doc` and prints `worker message: delivered (bus #<n>)`
-after a `SENT`; otherwise it prints the worker message without a token: send it with
-the token. Re-running `go.sh` sends again. A chief worker's
+A brief marked `Merge: chief` is GOed by hand through `go.sh`. A chief worker's
 `merge-on-green.sh`, and for a himmel change anyone's, exits 17 without `--go`, or with the file of another PR or
 head, and prints the verified GO evidence, so the merge command shows the
 review it relies on (a merge with no visible review was denied as
@@ -85,28 +76,6 @@ merged nothing and exits 27, never a silent 0. If the classifier still denies a
 reviewed merge, the worker sends `BLOCKED`; do not run the denied merge for it
 (that launders the denial) and do not loosen any rule. The fallback is the
 non-native path above, tracked as a follow-up.
-
-**Many green PRs at once: `go-batch.sh`.** For every open PR whose native worker's
-newest bullet is `READY <pr> <head> GREEN`, run from the primary checkout by
-absolute path (add `--dry-run` first to see the rows):
-`bash <primary>/scripts/handover/chief-kit/go-batch.sh --doc <this chief doc> --fleet <fleet manifest>`
-(`--jobs <n>`, default 4, bounds the parallel `go.sh` runs). Its header states which PRs it
-holds and why (contract disagreement, an owed remainder, a judge NO-GO, a stale head, a
-`merge-hold:` line), the judge qid it passes, the one fast-forward of the primary checkout, the
-row shapes and the exit codes. It runs each `go.sh` with `--no-deliver` and sends each worker
-its GO line itself, through `go-deliver.sh`, with its token: first the token record's (`worker-token.sh current <doc>`); only when the worker has
-no usable record, the one in your `workers:` span when it is usable
-(dash-joined parts such as `CJ-N1-b07851f7`, never `NONCE-UNKNOWN` or `@record`), else the first backticked value of
-the last `> **RETASK:**` line of its brief above `## Results`. A record that cannot be read prints
-`NO-TOKEN <pr> <label> (token record unreadable)` and never falls back. `auto-go.sh` follows the same rules: it
-escalates at check 9 when no source is usable or the record cannot be read, and its GO carries `--jira-transition` only for a
-contract-yes merge (a PR body that owes proof or lists `Remaining:` is contract no, and the GO message
-says `contract no: <why>`). It never writes a
-GO file itself: `go.sh` does, and re-runs `ready-check.sh` and every gate. A `GO-WRITTEN` row
-with `bus-failed` (exit 11) is a GO that stands: send its `SENDMESSAGE` line yourself.
-It does not read Jira labels. Check 7 records `pred-at-go` when no graph is passed (or the graph does not list the PR):
-`go.sh` reads the ticket's predecessors at every merge GO (below), and a `go.sh` exit 12 escalates as
-`ESCALATE auto-go 7 <the REFUSE-PAIR line>`. Neither scripted path can override the refusal.
 
 **A red main and the merge gate.** A red main no longer stops a PR whose own CI
 passed: `merge-on-green.sh` prints one `MAIN-RED advisory:` line,
@@ -169,10 +138,7 @@ and `MERGE-FORWARD <pr> after <pr>` lines (kinds: the chain graph design § 2).
   written. A ticket that is another key of the same title does not count. A `--repo` GO and a
   `--fix-main-red` FIX-GO are not checked. If a link is wrong, fix the link, or type
   `go.sh --pred-override "<reason>" <pr> <head>`: it writes one `override` row per pair first and the GO after,
-  and exits 12 when a row cannot be written. The override with `--no-deliver` is a usage error, so
-  the scripted GOs can never carry it.
-  An exit 12 from `verdict-go.sh` is passed on unchanged: type the override with the same verdict id, or fix
-  the link.
+  and exits 12 when a row cannot be written. The override with `--no-deliver` is a usage error.
 - A hard-edge cycle exits 1: the planner prints no order; break the cycle by hand.
 
 **Trust-path PRs.** A PR whose diff touches a pattern in
@@ -220,14 +186,11 @@ itself, `main` moved it only from that same old version to that same new one,
 and no commit since the merge-base touched `VERSION`, so two PRs that raced from
 one base both merge with no re-push. A release cut stays strictly above `main`.
 While it lasts, `main` holds several contents under that version until a higher
-one ships: `himmel-update` reinstalls the cache, a marketplace install does not. The
-release-cut PR (the one that changes the root `VERSION` file) raises the
-version of every plugin changed since the last tag
-(`git diff --name-only <last tag> HEAD -- marketplace/plugins/`), each strictly
-above `main`'s, in the same commit as the `VERSION` change (the pre-commit hook
-sees one commit at a time); the gates check that every plugin the cut touches
-is raised above `main`, not that every plugin changed since the last tag is in
-the cut, so the cut's author lists them.
+one ships: `himmel-update` renews the installed copy, a marketplace install does not. A
+release raises the numbers by program: the pull request that prepares it holds the
+result of `bash scripts/release/plugin-versions.sh raise <last release>`, which raises
+each plugin that changed since that release and still has its number. `cut-tag.sh`
+and `cut-next-pre.sh` stop while one is missing and name it.
 
 To cut a pre-release tag yourself, run `bash scripts/handover/cut-tag.sh <version> <sha>` (`--dry-run` first to see the plan): it creates the tag through the GitHub API, never `git tag`, so it needs no operator `!` step. Its header lists what it refuses and the `--version-override <reason>` case.
 For the next pre-release in one go, run `bash scripts/handover/cut-next-pre.sh <mac-run program> <report file>` (`--dry-run` shows the tag and its notes): it takes the newest green full run of main, tries the install on throwaway Macs, cuts the tag and writes one line to the report file.

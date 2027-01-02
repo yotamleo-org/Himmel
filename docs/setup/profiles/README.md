@@ -45,8 +45,9 @@ Starter plus a second brain, a notes vault. Use it for Level 2 and up on the
   You can point at a vault you already have instead.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
-- **Scheduled jobs:** none picked. The installer also offers (on a first
-  install only with `--ask-all`) the three jobs that need a vault: the notes pipeline, the search index and the
+- **Scheduled jobs:** `t3-notes` picked: a note for each session in
+  T3 Code. The installer also offers (on a first
+  install only with `--ask-all`) the three other jobs that need a vault: the notes pipeline, the search index and the
   watch on the vault's automatic commits. You tick the ones you want.
 - **Telegram bridge:** `off`. With a vault, `--ask-all` asks about it.
 
@@ -73,8 +74,8 @@ only when you run it with `--contribute` from a git clone of himmel.
 - **Always-on machine:** `yes`. The installer prints the checklist for a
   machine that runs jobs while you are away; it does not change the machine
   itself.
-- **Scheduled jobs:** `pipeline` and `qmd` picked: the notes
-  pipeline and the search index.
+- **Scheduled jobs:** `pipeline`, `qmd` and `t3-notes` picked: the notes
+  pipeline, the search index and a note for each session in T3 Code.
 - **Telegram bridge:** `on`.
 
 Every answer is a setting you can change later. The
@@ -97,7 +98,7 @@ A computer that already has himmel for every project (`user` scope, in
 | Your install answers | `~/.claude/himmel/install-profile.json` (in `$HIMMELCTL_CACHE_DIR` instead, if you set it) | the installer, or `--from-profile` to replay them |
 | Hooks and the status line | `.claude/settings.json` (the status line in `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | [`himmelctl scope set`](../migrating.md#change-scope) |
 | Which plugins are on | the project's `.claude/settings.json` (`himmel-guard`: `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | `claude plugin install … --scope project`, `himmelctl profile …` |
-| Commit rules | `~/.himmel/himmel.conf` | the tracker questions, `himmelctl config set commit.tracker`, or edit the file |
+| Commit rules | `.himmel/project.conf` in your project (`~/.himmel/himmel.conf` for the whole computer) | the ticket question, `himmelctl config set commit.tracker`, or edit the file |
 | Vault, scheduled jobs, Telegram | `~/.himmel/config.json` | the installer, again |
 | Secrets | a file only you can read (mode 0600), never the answers file | the installer's secrets step, run from a plain terminal |
 | Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, only if you copy the [template](../user-scope-claude-md-template.md) there; on a computer with [an existing machine-wide install](../migrating.md#an-existing-machine-wide-install), `adopt.sh --scope user --with-user-rules` adds them too; a scope move leaves them alone | edit the file; uninstall removes a block the installer added |

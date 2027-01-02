@@ -112,8 +112,8 @@ git -C "$sb" init -q
 vault_takes() { printf '%s\n' "$1" > "$sb/sessions/2026/note.md" && git -C "$sb" add -A && (cd "$sb" && gitleaks git --pre-commit --staged --no-banner) >/dev/null 2>&1; }
 # shellcheck disable=SC2329  # without_secrets calls it
 gitleaks() { cat >/dev/null; return 1; }
-if [ "$(FINAL_TURN="" NOTE_VAULT="$sb" render_note "plain words" 2>/dev/null | grep -Fxc "plain words")" -ge 1 ]; then pass "a failed scan still saves the note"; else fail "a failed scan lost the note"; fi
-if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|plain words" ]; then pass "a failed scan is told by its exit code"; else fail "a failed scan looks like a clean one ($rc|$out)"; fi
+if note="$(FINAL_TURN="" NOTE_VAULT="$sb" render_note "plain words" 2>/dev/null)"; then fail "a failed scan still gives a note"; elif [ -z "$note" ]; then pass "a failed scan gives no note"; else fail "a failed scan lets the text through"; fi
+if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|" ]; then pass "a failed scan is told by its exit code"; else fail "a failed scan looks like a clean one ($rc|$out)"; fi
 unset -f gitleaks
 gone="(removed by the secret scan)"
 open="-----BEGIN RSA PRIVATE $(printf 'KEY')-----" close="-----END RSA PRIVATE $(printf 'KEY')-----"
@@ -293,6 +293,19 @@ Last line."
 def join($s): "from the user library";
 JQ
     if [ "$(printf 'curl -u %s https://x.example' "$cred" | HOME="$sb" without_secrets "$sb")" = "curl -u (removed by the secret scan) https://x.example" ]; then pass "the jq library of the user is not loaded"; else fail "the jq library of the user is loaded"; fi
+    mkdir -p "$sb/older"
+    cat > "$sb/older/gitleaks" <<EOF
+#!/bin/sh
+[ "\$1" != stdin ] || exit 1
+exec "$(command -v gitleaks)" "\$@"
+EOF
+    chmod +x "$sb/older/gitleaks"
+    given_path="$PATH"; PATH="$sb/older:$PATH"
+    if [ "$(printf 'Hello.\ncurl -u %s https://x.example\n' "$cred" | without_secrets "$sb"; echo "$?")" = $'Hello.\ncurl -u (removed by the secret scan) https://x.example\n0' ]; then pass "a gitleaks without the command stdin scans too"; else fail "with a gitleaks without the command stdin the note was not scanned"; fi
+    printf 'x = [' > "$sb/.gitleaks.toml"
+    if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|" ]; then pass "and when its scan fails no text comes back"; else fail "text came back after its scan failed"; fi
+    rm -f "$sb/.gitleaks.toml"
+    PATH="$given_path"
     text=$'plain words  \n\n\\ "quotes" $HOME\n\n'
     if [ "$(printf '%s' "$text" | without_secrets "$sb"; printf x)" = "${text}x" ]; then pass "ordinary text is unchanged"; else fail "ordinary text was changed"; fi
 fi

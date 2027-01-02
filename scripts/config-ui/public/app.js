@@ -1,5 +1,5 @@
 // thin DOM glue. All markup comes from render.js.
-import { renderInventory, renderTriage, renderHeader, renderProbe, reviewGateDraft } from "/render.js";
+import { renderInventory, renderHeader, renderProbe, reviewGateDraft } from "/render.js";
 import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "/health.js";
 import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
 import { renderCost, sizeBars } from "/cost.js";
@@ -10,7 +10,8 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
+import { changesOf, newUi, saveSettings, undoOf } from "/settings.js";
+import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, shareKey, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
 const plainFetch = typeof window === "undefined" ? null : window.fetch;
@@ -44,7 +45,7 @@ let lastProbe = null;
 const landing = parseLanding(location.hash);
 const TAB_KEY = "himmel.fleet-token";
 const keptToken = () => { try { return sessionStorage.getItem(TAB_KEY) || ""; } catch (_) { return ""; } };
-const keepToken = (t) => { try { sessionStorage.setItem(TAB_KEY, t); } catch (_) {} };
+const keepToken = (t) => { try { sessionStorage.setItem(TAB_KEY, t); return true; } catch (_) { return false; } };
 let token = landing ? landing.token : keptToken();
 if (landing) keepToken(token);
 async function adoptToken() {
@@ -97,13 +98,14 @@ const costView = { open: [] };
 let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
+let settings = null, settingsUi = newUi(), settingsGen = 0, inSetList = false;
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
 const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => { inSetList = !!document.activeElement?.closest?.(".set-list"); return withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, settings, settingsUi })); }, afterPaint: () => { if (inSetList) $(".set-list a[aria-current]")?.focus(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") loadSettings(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -118,7 +120,7 @@ let currentPage = PAGES[0];
 const probeStatus = () => (lastProbe ? renderProbe(lastProbe) : `<p class="sub" id="status">loading…</p>`);
 
 const OLD_ROUTES = { setup: "secrets", configure: null };
-const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
+const TILE_IDS = ["project", "secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
   let hash = location.hash;
@@ -143,8 +145,10 @@ function route() {
   const old = Object.hasOwn(OLD_ROUTES, m[1]);
   const id = old ? "config" : m[1];
   currentPage = PAGES.find((p) => p.id === id) || PAGES[0];
-  const asked = old ? OLD_ROUTES[m[1]] : new URLSearchParams(m[3] || "").get("tile");
+  const query = new URLSearchParams(m[3] || "");
+  const asked = old ? OLD_ROUTES[m[1]] : query.get("tile");
   state.tile = currentPage.id === "config" && TILE_IDS.includes(asked) ? asked : null;
+  settingsUi.section = query.get("set");
   if (currentPage.id === "toolhealth") {
     const q = new URLSearchParams(m[3] || ""), was = thUi.tool;
     thUi.tab = TH_TABS.includes(m[2]) ? m[2] : "overview";
@@ -179,7 +183,7 @@ function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
   const left = linksOf === currentPage.id ? $("#pages .w21-links")?.scrollLeft : undefined;
   linksOf = currentPage.id;
-  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, layers, dots, theme });
+  $("#pages").innerHTML = railMarkup({ current: currentPage.id, layers, dots, theme });
   scrollLinks($("#pages .w21-links"), left);
 }
 
@@ -223,7 +227,7 @@ function healthPage(f) {
   if (healthView.project && !projects) return probeStatus();
   const cur = projects && projects.current;
   const other = healthView.project && cur && healthView.project !== cur;
-  const fleetLink = navLinks({ here: "console", token, current: "health", layers }).find((l) => l.id === "fleet");
+  const fleetLink = navLinks({ here: "console", current: "health", layers }).find((l) => l.id === "fleet");
   const shown = other ? (otherFeed && otherFeed !== "none" ? otherFeed : null) : f;
   const view = { ...healthView, projects, project: healthView.project || cur, foreign: Boolean(other), fleetHref: fleetLink && fleetLink.href, unchecked: Boolean(other) && otherFeed === "none", chief: chiefLive(cur), himmelChief: chiefLive("himmel") };
   const legacy = shown && !other && healthView.mode !== "all" ? renderInventory(shown, state) : "";
@@ -317,6 +321,7 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
+  '[data-act="settings-save"]', '[data-act="settings-undo"]', '[data-setting]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="rebuild-stale"]',
   '[data-vm]', '[data-fc]', '[data-rg]',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
@@ -346,6 +351,7 @@ async function loadMode() {
 loadMode();
 function repaintForToken() { loadLayers(); bar.read(); renderPages(); if (feed || currentPage.needsFeed === false) paint(); }
 if (!landing) adoptToken().then((ok) => { if (ok) repaintForToken(); });
+shareKey(() => token, (key) => { if (keepToken(key)) location.reload(); });
 
 function loginHref() { return "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash); }
 function loginBadge() {
@@ -556,6 +562,37 @@ async function loadSetup() {
   if (currentPage.id === "config") paint();
   if (stale && currentPage.id === "config") toast(`${data.error}: showing the last read, change a setting or reopen the page to retry`);
 }
+async function loadSettings() {
+  const gen = ++settingsGen;
+  let data, again = false;
+  try {
+    const r = await fetch("/api/settings" + (settingsUi.project ? "?project=" + encodeURIComponent(settingsUi.project) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    data = await r.json().catch(() => ({ error: `the settings could not be read (${r.status})` }));
+    again = r.status === 503;
+    if (r.ok) $("#not-ready")?.remove();
+  } catch (_) { data = { error: "server unreachable" }; }
+  if (gen !== settingsGen) return;
+  settings = data;
+  if (currentPage.id === "config") paint();
+  if (again) setTimeout(() => { if (gen === settingsGen && currentPage.id === "config") loadSettings(); }, 2_000);
+}
+async function writeSettings(set, undoing) {
+  const before = settings.rows, rows = before.filter((r) => Object.hasOwn(set, r.path));
+  Object.assign(settingsUi, { saving: true, error: null, results: null, undo: null }); paint();
+  const yes = rows.filter((r) => (r.page.options || []).some((o) => o.ask && o.value === set[r.path])).map((r) => r.path);
+  const r = await saveSettings(post, settings.project, set, yes);
+  settingsUi.saving = false;
+  if (r.error) settingsUi.error = r.error;
+  else {
+    const done = r.results.filter((x) => x.ok).map((x) => x.path);
+    for (const p of done) delete settingsUi.draft[p];
+    settings.rows = r.rows;
+    const effects = [...new Set(rows.filter((x) => done.includes(x.path) && x.page.effect).map((x) => x.page.effect))];
+    Object.assign(settingsUi, { results: r.results, titles: Object.fromEntries(rows.map((x) => [x.path, x.page.title.replace(/\?$/, "")])),
+      effect: effects.length ? `It counts from ${effects.join(" and ")} on.` : "", undo: undoing || !done.length ? null : undoOf(before, r.rows, r.results) });
+  }
+  paint();
+}
 async function loadRemote() {
   const gen = ++remoteGen;
   let data;
@@ -608,7 +645,7 @@ function toolHealthPage() {
     ...l.health.state,
     inventory: inv.data ? (inv.error ? { ...inv.data, stale: inv.error } : inv.data) : inv.error ? { state: "error", reason: inv.error } : null,
     reviewers: rv.data ? (rv.error ? { ...rv.data, stale: rv.error } : rv.data) : rv.error ? { state: "error", reason: rv.error } : undefined,
-  }, token, thUi);
+  }, thUi);
 }
 async function loadAgentSetup() {
   const gen = ++agentSetupGen;
@@ -819,6 +856,17 @@ document.addEventListener("change", (e) => {
     location.hash = v === "*" ?"#/health?view=all" : projects && v === projects.current ? "#/health" : "#/health?project=" + encodeURIComponent(v);
     return;
   }
+  if (e.target.matches("[data-settings-project]")) {
+    settingsUi = { ...newUi(), project: e.target.value, section: settingsUi.section };
+    return void loadSettings();
+  }
+  if (e.target.dataset.setting) {
+    settingsUi.open = !!document.querySelector(".save details[open]");
+    Object.assign(settingsUi, { results: null, error: null, undo: null }).draft[e.target.dataset.setting] = e.target.value;
+    const again = e.target.type === "radio" ? `input[name="${e.target.name}"]:checked` : `input[data-setting="${e.target.dataset.setting}"]`;
+    paint();
+    return void document.querySelector(again)?.focus();
+  }
   const rgf = e.target.dataset.rg, rgd = state.reviewGate && state.reviewGate.draft;
   if (rgf && rgd) {
     const x = rgd.find((y) => y.slug === e.target.dataset.slug);
@@ -909,15 +957,18 @@ for (const type of ["click", "auxclick"]) document.addEventListener(type, (e) =>
     if (!ok) return setStatus("This tab is not signed in, so Fleet is not available here: log in, then open Fleet again.");
     repaintForToken();
     if (type === "click") {
-      const href = link.getAttribute("href");
-      const i = href.indexOf("#");
-      const frag = new URLSearchParams(i < 0 ? "" : href.slice(i + 1));
-      frag.set("t", token);
-      location.assign((i < 0 ? href : href.slice(0, i)) + "#" + frag);
+      location.assign(link.getAttribute("href"));
     } else setStatus("Fleet is ready for this tab: open it again.");
   });
 });
 
+const ACTS = {
+  logout, "setup-verify": runVerify,
+  "settings-save": () => writeSettings(Object.fromEntries(changesOf(settings.rows, settingsUi.draft).map((c) => [c.row.path, c.value]))),
+  "settings-undo": () => writeSettings(settingsUi.undo, true),
+  "settings-discard": () => { settingsUi = { ...newUi(), project: settingsUi.project, section: settingsUi.section }; paint(); },
+};
+const TILE_LOADS = { remote: loadRemote, project: loadSettings };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act],[data-f]");
   if (!b) return;
@@ -945,8 +996,7 @@ document.addEventListener("click", (e) => {
     if (field) field.value = "";
     return void saveSecret(b.dataset.name, "remove", null);
   }
-  if (b.dataset.act === "logout") return void logout();
-  if (b.dataset.act === "setup-verify") return void runVerify();
+  if (Object.hasOwn(ACTS, b.dataset.act)) return void ACTS[b.dataset.act]();
   if (b.dataset.act === "rebuild-stale") {
     b.disabled = true;
     return void post("/api/rebuild-stale", {}).then((r) => {
@@ -967,7 +1017,7 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.act === "tile") {
     state.tile = state.tile === b.dataset.tile ? null : b.dataset.tile;
-    if (state.tile === "remote") loadRemote();
+    TILE_LOADS[state.tile]?.();
     history.replaceState(null, "", location.pathname + location.search + "#/config" + (state.tile ? "?tile=" + state.tile : ""));
     return paint();
   }

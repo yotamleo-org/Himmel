@@ -1015,8 +1015,6 @@ else
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
   check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
-  check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
-  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
@@ -1092,6 +1090,8 @@ else
   check_os_timeout_2267 Linux "scripts/hooks/test-block-edit-live-settings.sh" "600"
   check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings.sh" "3600"
   check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings.sh" "3600"
+  check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings-b.sh" "3600"
+  check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings-c.sh" "3600"
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences.sh" "1200"
@@ -1107,7 +1107,7 @@ else
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-features.sh" "2400"
   check_os_timeout_2267 Darwin "scripts/test-adopt.sh" "2400"
   check_os_timeout_2267 Darwin "scripts/ci/test-not-in-any-arm-2895.sh" "1200"
-  for p2267 in scripts/handover/chief-kit/test-gen-briefs.sh scripts/evidence/test-gate.sh \
+  for p2267 in scripts/handover/chief-kit/test-gen-briefs.sh scripts/evidence/test-gate.sh scripts/evidence/test-gate-b.sh \
                scripts/handover/test-merge-on-green-b.sh scripts/api-lane/test-claude-api.sh; do
     check_os_timeout_2267 Linux "$p2267" "900"
     check_os_timeout_2267 Linux "/repo/$p2267" "900"

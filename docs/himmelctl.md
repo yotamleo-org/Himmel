@@ -39,6 +39,7 @@ ones change something.
 | `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
 | `migrate-scopes` | `--adopt`, `--remove`, `--undo` (`--dry-run` only prints) | move several projects off a machine-wide install |
 | `cgroup` | see `himmelctl --help` | Linux memory limits for a station |
+| `ticket` | `new`, `status`, `comment`; `list` and `get` only read | [configuration.md](configuration.md#github-issues-as-tickets): the tickets of the project you stand in |
 | `t3-compact` | `apply`, `vacuum`; `plan` writes a plan file | Linux: compact the T3 Code database. `apply` refuses every plan, because the usage store it needs is removed |
 | `--version [--all]` | no | |
 
@@ -132,6 +133,7 @@ settings the UI shows are read and written with:
 ```bash
 himmelctl config get <path>
 himmelctl config set <path> <value>
+himmelctl config help
 himmelctl config list [<prefix>] [--json]
 himmelctl config reset <path> [--yes]
 ```
@@ -143,10 +145,11 @@ The accepted value depends on the path:
 | `initiative.<step>` | `on` / `off` | Initiative auto-ship steps (`HIMMEL_INITIATIVE` steps) |
 | `lanes.<id>` | `on` / `off` | Delegation lanes |
 | `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
-| `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, marks the operator view of the Status page; not set means `off`; `config get` prints `on` or `off` |
+| `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, shows the operator's part of the Status page too (Needs you, promises, owed proofs, Fleet health); not set means `off`; `config get` prints `on` or `off` |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
-| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker |
-| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference |
+| `commit.tracker` | `jira` / `github` / `local` / `none` | The ticket system. In the folder of a project it counts for that project only (`.himmel/project.conf` there), elsewhere for the whole computer; `github` only in a project whose address is on GitHub |
+| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; saved in the same place |
+| `commit.conventional` | `on` / `pull-requests` / `off` | Whether commits and pull request titles follow Conventional Commits; `pull-requests` leaves commits free and checks the title before an agent merges. On by default means: when nobody chose; a choice for the whole computer counts for new projects too; saved in the same place |
 | `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing |
 | `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
 | `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |

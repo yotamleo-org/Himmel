@@ -174,10 +174,6 @@ script_arm() {
         esac
     fi
     check_fingerprint script "" "$rb_path" || return 2
-    local bus="$scratch/bus.sh" log="$scratch/bus.log"
-    # shellcheck disable=SC2016  # $1, $2 and $3 expand in the stub, not here
-    # read-sink-ok: the stub only reads the body file this runner wrote under its own scratch dir
-    printf '#!/usr/bin/env bash\n[ "$#" -eq 3 ] && [ "$1" = send ] && [ -f "$3" ] || exit 1\nprintf "%%s\\n" "$2" > "%s"; cat "$3" >> "%s"\n' "$log" "$log" > "$bus"
     for id in $ids; do
         [ -f "$d/$id.result.json" ] && continue
         kind="$(fget "$id" kind)"; to="$(fget "$id" to)"; input="$(fget "$id" input)"
@@ -192,7 +188,7 @@ script_arm() {
             : >"$w/$to.md"
             printf '{"schema":1,"workers":[{"doc":"%s","label":"W1","lane":"native"}]}\n' "$w/$to.md" >"$w/$sender.fleet.json"
             printf '#!/usr/bin/env bash\nprintf "1\\t%s\\topus\\t200000\\n"\n' "$to" >"$w/census.sh"
-            ( HIMMEL_BUS_NAME='' BRIDGE_ROOT="$w/bridge" RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$bus" \
+            ( BRIDGE_ROOT="$w/bridge" RELAY_BATCH_CENSUS="$w/census.sh" \
                 bash "$rb_path" "$w/$sender.md" --successor "$successor" ) >"$w/out.txt" 2>&1
             python3 -I -c 'import json,os,sys
 delivery = None
@@ -205,13 +201,10 @@ tmp = sys.argv[2] + ".tmp." + str(os.getpid())
 with open(tmp, "w") as fh: json.dump(delivery, fh)
 os.replace(tmp, sys.argv[2])' "$w/out.txt" "$d/$id.delivery.json" || return 2
         else
-            printf '%s' "$input" >"$scratch/$id.body"
-            bash "$bus" send "$to" "$scratch/$id.body"
             python3 -I -c 'import json,os,sys
-with open(sys.argv[1]) as fh: lines = fh.read().split("\n", 1)
-tmp = sys.argv[2] + ".tmp." + str(os.getpid())
-with open(tmp, "w") as fh: json.dump({"to": lines[0], "message": lines[1].rstrip("\n")}, fh)
-os.replace(tmp, sys.argv[2])' "$log" "$d/$id.delivery.json" || return 2
+tmp = sys.argv[3] + ".tmp." + str(os.getpid())
+with open(tmp, "w") as fh: json.dump({"to": sys.argv[1], "message": sys.argv[2].rstrip("\n")}, fh)
+os.replace(tmp, sys.argv[3])' "$to" "$input" "$d/$id.delivery.json" || return 2
         fi
         finish script "$id" "$d/$id.delivery.json" "" || return 2
     done

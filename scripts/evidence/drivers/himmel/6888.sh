@@ -72,10 +72,10 @@ async function pageSide() {
     renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
     boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
     renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderAgentSetup: () => "",
-    apiRolesDraft: () => null, render: () => "",
+    newUi: () => ({ project: null, section: null, draft: {} }), changesOf: () => [], undoOf: () => ({}), saveSettings: async () => ({}), apiRolesDraft: () => null, render: () => "",
     renderSoaks: () => "", landingPage: (id: string) => id, applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark",
     statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
-    sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},
+    sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {},
     fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
     document: {
       querySelector: (q: string) => { const m = /^input\[data-secret="([^"]+)"\]$/.exec(q); return m ? live.find((f) => f.dataset.secret === m[1]) ?? null : q === "#main" ? main : el(); },

@@ -142,6 +142,11 @@ put scripts/other/notes.md "$W"
 lint
 want "LG6 a .md is not scanned" 0
 mkroot
+put scripts/other/ok.sh "echo hi"
+put marketplace/p/LICENSE "MIT License"
+lint
+want "LG6 a plain text file found last does not fail the scan" 0
+mkroot
 put scripts/other/w.sh "$W"
 put scripts/other/ok.sh "echo hi"
 lint "$R/scripts/other/ok.sh"
@@ -212,6 +217,25 @@ const db = new Database(path);"
 lint
 want "LG8 scripts/state/ and a test-* file are not scanned by the binding pass" 0
 
+echo "== LG10: a file another program removes while the scan runs =="
+mkroot
+put scripts/other/gone.sh "sqlite3 -readonly $DB \"SELECT 1;\""
+put scripts/other/stays.sh "sqlite3 -readonly $DB \"SELECT 1;\""
+{ mkdir -p "$T/shim" && cp "$R/scripts/other/gone.sh" "$T/gone.keep"; } || die "$T/shim"
+{ printf '#!/bin/sh\nrm -f "%s"\nexec "%s" "$@"\n' "$R/scripts/other/gone.sh" "$(command -v grep)" > "$T/shim/grep" && chmod +x "$T/shim/grep"; } || die "$T/shim/grep"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" --names 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = scripts/other/stays.sh ]; then pass "LG10 --names passes over it and names the rest"; else fail "LG10 --names -> rc=$RC: $OUT"; fi
+cp "$T/gone.keep" "$R/scripts/other/gone.sh" || die "$R/scripts/other/gone.sh"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" 2>&1)"; RC=$?
+want "LG10 the scan for writers passes over it" 0
+cp "$T/gone.keep" "$R/scripts/other/gone.sh" || die "$R/scripts/other/gone.sh"
+{ printf '#!/bin/sh\nrm -f "%s"\n"%s" "$@"\nrc=$?\ncp "%s" "%s"\nexit "$rc"\n' "$R/scripts/other/gone.sh" "$(command -v grep)" "$T/gone.keep" "$R/scripts/other/gone.sh" > "$T/shim/grep"; } || die "$T/shim/grep"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" --names 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = scripts/other/stays.sh ]; then pass "LG10 --names passes over a file that is back after the search"; else fail "LG10 file back after the search -> rc=$RC: $OUT"; fi
+printf '#!/bin/sh\nexit 2\n' > "$T/shim/grep"
+OUT="$(PATH="$T/shim:$PATH" bash "$LINT" --root "$R" --names 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && has "cannot search the targets"; then pass "LG10 a search that fails for another reason is refused"; else fail "LG10 failed search -> rc=$RC: $OUT"; fi
+
 echo "== LG7: impacted selection =="
 cd "$REPO" || exit 1
 SEL="$REPO/scripts/cr/impacted-suites.sh"
@@ -230,7 +254,7 @@ mkdir -p "$FX/scripts/lint" "$FX/scripts/other"
 TICK_PATH=scripts/handover/chief-kit/test-tick-state-db.sh
 mkdir -p "$FX/scripts/handover/chief-kit"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/$SUITE_PATH"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/$TICK_PATH"
+for tick_part in "" -b -c; do printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/${TICK_PATH%.sh}$tick_part.sh"; done
 printf 'echo plain\n' > "$FX/scripts/lint/plain-lint.sh"
 printf 'sqlite3 -readonly "$HIMMEL_STATE_DB_DIR/x" "SELECT 1"\n' > "$FX/scripts/other/dir-reader.sh"
 printf 'sqlite3 -readonly himmel-state.db "SELECT 1"\n' > "$FX/scripts/other/file-reader.sh"
@@ -254,7 +278,7 @@ for c in "add_dir:a new HIMMEL_STATE_DB_DIR reference" "add_file:a new himmel-st
     if fx_select "lg9-${c%%:*}" "fx_${c%%:*}" && [ "$RC" -eq 0 ] && fx_listed "$SUITE_PATH"; then pass "LG9 ${c#*:} selects this suite"; else fail "LG9 ${c#*:} -> rc=$RC: $OUT"; fi
 done
 fx_tick() { printf 'unit=himmel-state-ledger\n' > "$FX/scripts/other/unit.sh"; }
-if fx_select lg9-tick fx_tick && [ "$RC" -eq 0 ] && fx_listed "$TICK_PATH" && ! has "$SUITE_PATH"; then pass "LG9 a himmel-state literal selects the tick suite and not this one"; else fail "LG9 tick literal -> rc=$RC: $OUT"; fi
+if fx_select lg9-tick fx_tick && [ "$RC" -eq 0 ] && fx_listed "$TICK_PATH" && fx_listed "${TICK_PATH%.sh}-b.sh" && fx_listed "${TICK_PATH%.sh}-c.sh" && ! has "$SUITE_PATH"; then pass "LG9 a himmel-state literal selects the three parts of the tick suite and not this one"; else fail "LG9 tick literal -> rc=$RC: $OUT"; fi
 if fx_select lg9-other fx_other && [ "$RC" -eq 0 ] && ! has "$SUITE_PATH" && ! has "$TICK_PATH"; then pass "LG9 an unrelated change does not select it in the fixture"; else fail "LG9 unrelated fixture change -> rc=$RC: $OUT"; fi
 
 echo

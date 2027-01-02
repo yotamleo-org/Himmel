@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ready-check refuses a head whose ledger holds another station's critic row until a bundle signed by that station's trusted key is imported.
 # verify: feature
-# mutate: scripts/cr/claude-floor.mjs::bad.push(`${station}: ${missing} row(s), ${cause}`);
+# mutate: scripts/handover/claude-floor.mjs::bad.push(`${station}: ${missing} row(s), ${cause}`);
 # not-shown: a second physical station, the live T3 peer fetch and the periodic pass, and macOS; the bundle signature is ed25519 (https://www.rfc-editor.org/rfc/rfc8032).
 set -u
 
@@ -38,7 +38,7 @@ short "uncovered foreign row: $line"
 case "$line" in "[PASS]"*) claim_fails "item 18 passed on a foreign row that no verified bundle covers" ;; esac
 case "$out" in *"station-b: 1 row(s), no stored bundle"*|*"station-b: 1 row(s), no trust file"*) ;; *) claim_fails "item 18 failed for another reason" ;; esac
 
-floor="$PWD/scripts/cr/claude-floor.mjs"
+floor="$PWD/scripts/handover/claude-floor.mjs"
 parity="$PWD/scripts/station-ops/policy-parity.sh"
 HOME="$home" node "$floor" init-key >/dev/null || setup "local key"
 HOME="$mac_home" CR_FLOOR_KEY_DIR="$mac_keys" node "$floor" init-key >/dev/null || setup "foreign key"

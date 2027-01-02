@@ -1,12 +1,13 @@
 // fleet.ts — every live session on one page, for GET /api/agui/fleet.
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { open, readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { deserialize, serialize } from "node:v8";
 import { Database } from "bun:sqlite";
 import { openReadOnly } from "../../state/open-readonly.mjs";
+import { isCopied } from "../../usage/copied-calls.mjs";
 import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
 import { createJournalMapper, journalIds, SUITE } from "./journal-mapper.ts";
@@ -95,15 +96,18 @@ function tallyAdd(t: Tally, seen: Set<string>, line: string): void {
   const u = r?.type === "assistant" ? r.message?.usage : undefined, id = r?.message?.id;
   if (!u || typeof u !== "object" || typeof id !== "string" || seen.has(id)) return;
   seen.add(id);
-  t.calls++;
-  t.input += count(u.input_tokens); t.output += count(u.output_tokens);
-  t.cacheRead += count(u.cache_read_input_tokens); t.cacheCreate += count(u.cache_creation_input_tokens);
+  if (!isCopied(r)) {
+    t.calls++;
+    t.input += count(u.input_tokens); t.output += count(u.output_tokens);
+    t.cacheRead += count(u.cache_read_input_tokens); t.cacheCreate += count(u.cache_creation_input_tokens);
+  }
   if (r.isSidechain !== true) t.resident = count(u.input_tokens) + count(u.cache_read_input_tokens) + count(u.cache_creation_input_tokens);
 }
+const measured = (t: Tally) => t.calls > 0 || t.resident !== null;
 function tallyOf(lines: string[]): Tally | null {
   const t = emptyTally(), seen = new Set<string>();
   for (const line of lines) tallyAdd(t, seen, line);
-  return t.calls ? t : null;
+  return measured(t) ? t : null;
 }
 
 export type TailState = { ino: number; offset: number; partial: Buffer[]; queue?: Promise<void> };
@@ -1032,7 +1036,7 @@ const RECORDED_LOCK = [/^- .*\b(?:lock|release-token)\b.*`[^`]+`/m, /release tok
 const roleOf = (name: string, doc: string): FleetRow["role"] =>
   /-(console|chief)$/.test(name) ? "console" : /(^|-)consult(-|$)/i.test(name) ? "consult" : /(^|-)judge(-|$)|(^|-)J\d+(-|$)/i.test(name) ? "judge" : doc ? "worker" : "interactive";
 
-export const CADENCE_IDS = ["pipeline", "qmd", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "state-pulse", "himmel-update", "luna-fb"];
+export const CADENCE_IDS = ["pipeline", "qmd", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "t3-notes", "rollup", "state-pulse", "himmel-update", "luna-fb"];
 const CADENCE_NAME = new RegExp("^(" + CADENCE_IDS.join("|") + ")(?:-cadence|-[a-z]+)?$");
 export function cadenceOf(name: string, argv: string[]): string | null {
   const id = CADENCE_NAME.exec(name)?.[1];
@@ -1250,7 +1254,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
     f.view = initialView();
     Object.assign(f.ids, journalIds(), { usage: new Set<string>() });
   } else view = ownCopy(f.view);
-  return { view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
+  return { view, tally: measured(f.tally) ? { ...f.tally } : null, rounds: [...f.rounds] };
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 

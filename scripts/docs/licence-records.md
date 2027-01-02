@@ -173,7 +173,7 @@ SOFTWARE.
 
 Added 2026-10-16. `marketplace/plugins/humanizer/`, one skill
 (`humanizer`) sourced from `blader/humanizer` at pinned commit
-`a32f24407364c74c812b43c15926d638bee1e072`. The `SKILL.md` header names the
+`4440bf266fc1958ed52729e830c0c9139f6dbfc3`. The `SKILL.md` header names the
 pin and its deviations (an added `disable-model-invocation: true`
 frontmatter line, and the pattern sections moved into `references/` files
 beside it). Opt-in, off in every profile.
@@ -221,43 +221,6 @@ per the license's own attribution requirement:
 MIT License
 
 Copyright (c) 2026 Matt Pocock
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-## Vendored skill: `test-audit` (MIT, OpenClaw Foundation)
-
-Added 2026-09-24. Lives at `.claude/skills/test-audit/`
-(`SKILL.md` adapted, with its deviations listed in its own header;
-`CAMPAIGN.md` verbatim), sourced from `openclaw/openclaw` at pinned commit
-`1370643e394f956dfae2e42f43ee030b0072434b`, path
-`.agents/skills/test-audit/`. The GitHub API reports the repo licence as
-`NOASSERTION` because the `LICENSE` file carries a trailing third-party-notices
-line; the file itself is the MIT text. No `node_modules`/npm involvement.
-
-MIT License text as it appeared at that commit (`LICENSE`), reproduced here
-per the license's own attribution requirement:
-
-```text
-MIT License
-
-Copyright (c) 2026 OpenClaw Foundation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -346,7 +309,6 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:luna-correlate | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/luna-correlate | — | MIT | In-tree |
 | plugin:himmel-ops | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-ops | — | MIT | In-tree |
 | plugin:himmel-guard | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-guard | — | MIT | In-tree |
-| plugin:himmel-bus | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-bus | — | MIT | In-tree |
 | plugin:handover | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/handover | — | MIT | In-tree |
 | plugin:telegram-himmel | https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram | — | — | [Fork record](../marketplace/plugins/telegram-himmel/README.md) |
 | plugin:qmd | https://github.com/tobi/qmd | — | — | [Fork pin](../scripts/lib/qmd-bin.sh) |
@@ -383,10 +345,11 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | — |
 | plugin:unslop-ui | — | — | CC-BY-4.0 | — |
 | plugin:shadcn-mcp | https://github.com/shadcn-ui/ui | shadcn / yotamleo (wrapper) | — | [Runtime pin](../marketplace/plugins/shadcn-mcp/.mcp.json) |
+| skill:gemini-frontend-design | https://github.com/google-gemini/demolab | Google | Apache-2.0 | cd0c1f8540c0186ec9592af972a0700fa20909d4 |
+| skill:remotion-create + remotion-render | https://github.com/remotion-dev/skills | Remotion | None declared; Remotion itself is under the Remotion License | 10b5cd071dbddba63e0cf14f651a0dea529eae53 |
 | skill:unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
 | skill:technical-writing | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
 | skill:no-comments + comment-sicko | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
-| skill:test-audit | https://github.com/openclaw/openclaw | OpenClaw Foundation | MIT | 1370643e394f956dfae2e42f43ee030b0072434b |
 | skill:writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 | fork:yotamleo-org/qmd | — | Tobi Lütke | MIT | — |
 | fork:yotamleo-org/graphify | — | Graphify-Labs | Apache-2.0 | — |
