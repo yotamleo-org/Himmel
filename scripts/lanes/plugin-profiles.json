@@ -459,7 +459,7 @@
     "code-ui": {
       "purpose": "Playwright browser MCP add-on",
       "nativeDrop": ["lean-skills@himmel"],
-      "_comment": "opt-in code kit, UI add-on: the playwright MCP (est 3-5k of tool schemas, unmeasured) is the one meaningful delta of the kit, so it is its own profile rather than part of `code`. Compose with `--profile lane-impl,code-ui` for browser-driven e2e.",
+      "_comment": "opt-in code kit, UI add-on: the playwright MCP (est 3-5k of tool schemas, unmeasured) is the one meaningful delta of the kit, so it is its own profile rather than part of `code`. For browser-driven e2e use `worker-e2e`: combined with a profile that has its own server list, this one loses its browser server.",
       "enable": [
         "playwright@claude-plugins-official"
       ],
@@ -469,7 +469,9 @@
     "lane-impl": {
       "purpose": "Dispatched lane implementation worker",
       "gateAllow": true,
+      "_comment": "mcpServers qmd: in 138 threads over 30 days (to 2027-01-02) the vault server was never called. The strict list also takes the account's connectors away: Context7 was called twice and Atlassian once; WebFetch and the Jira CLI do the same.",
       "enable": [],
+      "mcpServers": ["qmd"],
       "contextBudget": 45000,
       "contextMode": "standard",
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
@@ -580,7 +582,10 @@
     "lane-review": {
       "purpose": "Code review & critic worker",
       "gateAllow": true,
+      "_comment": "mcpServers qmd and drop lean-skills: in 970 review threads over 30 days (to 2027-01-02) no reviewer called the vault server or a lean-skills skill. The strict list also takes the account's connectors away: Context7 was called 7 times and Atlassian 6 times; a reviewer reads library docs with WebFetch and tickets with the Jira CLI.",
       "enable": [],
+      "drop": ["lean-skills@himmel"],
+      "mcpServers": ["qmd"],
       "disallowedTools": [
         "Write",
         "Edit",

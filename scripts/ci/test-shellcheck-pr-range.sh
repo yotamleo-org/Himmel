@@ -1032,6 +1032,10 @@ cache_fixture; csweep
 mkdir -p "$T/spr-copy/ci"; ln -s "$ROOT/scripts/lib" "$T/spr-copy/lib"
 cp "$SPR" "$T/spr-copy/ci/spr.sh"; printf 'true\n' >> "$T/spr-copy/ci/spr.sh"
 CSPR="$T/spr-copy/ci/spr.sh" csweep
+want_skipped cache_script_edit_elsewhere "${ALLSH[@]}"
+sed 's/^sweep_lint() {$/&\n  : edited/' "$SPR" > "$T/spr-copy/ci/spr.sh"
+cmp -s "$SPR" "$T/spr-copy/ci/spr.sh" && bad "cache_script_edit: sweep_lint was not edited"
+CSPR="$T/spr-copy/ci/spr.sh" csweep
 want_linted cache_script_edit "${ALLSH[@]}"
 
 cache_fixture; w scripts/zzc/f.sh '#!/usr/bin/env bash

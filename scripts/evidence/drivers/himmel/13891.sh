@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the review pair and floor critics and the eval runner defaults name the 5.6 models, and the judge accuracy tool reads a verdict's "opus" as Opus 5.5 before 21 December 2026 and as Opus 5.6 from that day on.
+# evidence: the review pair and floor critics name the current Opus, the eval runner defaults name the 5.6 models, and the judge accuracy tool reads a verdict's "opus" as Opus 5.5 before 21 December 2026 and as Opus 5.6 from that day on.
 # verify: fix
 # mutate: scripts/eval/judge-accuracy/judge_accuracy.py::"claude-opus-5-6" if at and at >= OPUS_56_SINCE
 # not-shown: a paid review or eval run on the 5.6 models (https://platform.claude.com/docs/en/models/sonnet-5-6/overview; the changed values are defaults handed to paid calls, which need a key and a network)
@@ -9,11 +9,11 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
-echo "1. the two review critics that run on Claude name claude-opus-5-6"
+echo "1. the two review critics that run on Claude name opus"
 pair="$(jq -r '.standby[] | select(.slug == "claude-pair") | .model' scripts/handover/critics.json)"
 floor="$(jq -r '.claude_floor.model' scripts/handover/critics.json)"
 echo "claude-pair names $pair, claude_floor names $floor"
-[ "$pair $floor" = "claude-opus-5-6 claude-opus-5-6" ] || fail "critics name $pair and $floor"
+[ "$pair $floor" = "opus opus" ] || fail "critics name $pair and $floor"
 
 echo "2. every eval runner and smoke test default names its 5.6 model, and none names Opus or Sonnet 5.5"
 for row in \
