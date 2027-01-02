@@ -1381,7 +1381,7 @@ run_env_migration() {
 }
 
 sync_agy_profiles() {
-    local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p
+    local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p narrow missing=""
     if [ ! -f "$script" ]; then
         echo "==> Antigravity profiles: skipped (scripts/t3/antigravity-profiles.sh is not in this checkout)"
         STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="script missing"
@@ -1425,16 +1425,20 @@ sync_agy_profiles() {
     fi
     ready=""
     for p in $names; do
-        if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why); no allowlist line for it"; fi
+        if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why)"; fi
     done
-    if [ -n "$ready" ]; then
+    narrow=$(jq -c '.t3.instance_narrow | arrays' "$HOME/.himmel/config.json" 2>/dev/null) || narrow=""
+    if [ -n "$narrow" ]; then
+        for p in $ready; do jq -e --arg id "antigravity_$p" 'index($id)' <<< "$narrow" >/dev/null || missing="$missing $p"; done
+    fi
+    if [ -n "$missing" ]; then
         echo "    add these ids to the .t3.instance_narrow array in ~/.himmel/config.json (himmel never writes that file):"
         sep=""
-        for p in $ready; do printf '%s      "antigravity_%s"' "$sep" "$p"; sep=$',\n'; done
+        for p in $missing; do printf '%s      "antigravity_%s"' "$sep" "$p"; sep=$',\n'; done
         echo ""
     fi
     case "$out" in
-        *WROTE*|*LOGIN-LINKED*) STATUS_agy_profiles="updated"; DETAIL_agy_profiles="homes set up; paste the allowlist lines above" ;;
+        *WROTE*|*LOGIN-LINKED*) STATUS_agy_profiles="updated"; DETAIL_agy_profiles="homes set up${missing:+; paste the lines above}" ;;
         *) STATUS_agy_profiles="up-to-date"; DETAIL_agy_profiles="every profile home already set up" ;;
     esac
     return 0
@@ -1472,7 +1476,8 @@ sync_t3_providers() {
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_narrow" ;;
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file"
+            case "$out" in *"# add to .t3.instance_narrow"*) DETAIL_t3_providers="$DETAIL_t3_providers; add the ids above to .t3.instance_narrow" ;; esac ;;
         5:*)
             STATUS_t3_providers="waiting"; DETAIL_t3_providers="$(printf '%s\n' "$out" | sed -n 's/^provider-instances: \(.* waits\{0,1\}, because .*\)$/\1/p')" ;;
         3:*)

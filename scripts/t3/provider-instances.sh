@@ -45,8 +45,9 @@ Options:
                              are refused).
   --dry-run                  Default mode: print the proposed providerInstances
                              diff, any working-session holds, session temp dirs
-                             that would be created, and recommended IDs for
-                             .t3.instance_narrow in ~/.himmel/config.json.
+                             that would be created, and, when you keep a
+                             .t3.instance_narrow list in
+                             ~/.himmel/config.json, the IDs missing from it.
                              Leaves <path> untouched.
   --apply                    Refresh stale shared Codex role skills when no
                              Codex session blocks it, create mode-700 session
@@ -1018,29 +1019,34 @@ fi
 if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
 if [ "$MODE" = apply ] && [ -n "$HELD" ] && [ "$WRITE" = 0 ]; then say_waiting; exit 5; fi
 
-echo ""
-echo "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):"
-printf '%s' "$NEW" | jq -r '
-  (.providerInstances // {}) as $pi
-  | "codex", "claudeAgent"
-  | select(($pi[.] // {}) | .enabled != false and (.config | if type == "object" then .enabled else null end) != false)'
-for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
-    id="claudeAgent_$p"
-    case "$id" in *_chief*) continue ;; esac
-    printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
-done
-for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
-    case "$rid" in *_chief*) continue ;; esac
-    echo "${rid}_relay"
-done
-printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" --argjson agy "$AGY_ADD" '
-  (.providerInstances // {}) | to_entries[]
-  | select(.value | type == "object" and .driver != "claudeAgent" and .enabled != false)
-  | .key | select(. != "codex" and . != "claudeAgent")
-  | select(test($denied; "i") | not)
-  | select(test("_chief"; "i") | not)
-  | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
-  | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
+narrow_ids() {
+    printf '%s' "$NEW" | jq -r '
+      (.providerInstances // {}) as $pi
+      | "codex", "claudeAgent"
+      | select(($pi[.] // {}) | .enabled != false and (.config | if type == "object" then .enabled else null end) != false)'
+    for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
+        id="claudeAgent_$p"
+        case "$id" in *_chief*) continue ;; esac
+        printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
+    done
+    for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
+        case "$rid" in *_chief*) continue ;; esac
+        echo "${rid}_relay"
+    done
+    printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" --argjson agy "$AGY_ADD" '
+      (.providerInstances // {}) | to_entries[]
+      | select(.value | type == "object" and .driver != "claudeAgent" and .enabled != false)
+      | .key | select(. != "codex" and . != "claudeAgent")
+      | select(test($denied; "i") | not)
+      | select(test("_chief"; "i") | not)
+      | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
+      | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
+}
+NARROW="$(jq -c '.t3.instance_narrow | arrays' "$CFG" 2>/dev/null)" || NARROW=""
+if [ -n "$NARROW" ]; then
+    MISSING="$(narrow_ids | jq -Rr --argjson have "$NARROW" 'select(. as $id | $have | index($id) | not)')"
+    [ -z "$MISSING" ] || printf '\n%s\n%s\n' "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):" "$MISSING"
+fi
 
 [ "$MODE" != apply ] || session_dirs
 

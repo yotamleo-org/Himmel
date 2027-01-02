@@ -217,8 +217,9 @@ check_eq  "exit 0" 0 "$RC"
 check_eq  "exactly one skip line" 1 "$(grep -c 'Antigravity profiles: skipped' <<< "$OUT")"
 check_eq  "no provider home tree created" no "$([ -e "$AGY_ROOT" ] && echo yes || echo no)"
 
-echo "--only agy_profiles: flag on applies every registry profile and prints the allowlist lines"
+echo "--only agy_profiles: flag on applies every registry profile and prints the lines missing from the operator's list"
 seed "$T3S"
+mkdir -p "$HOME/.himmel"; printf '{"t3":{"instance_narrow":["codex"]}}' > "$HOME/.himmel/config.json"
 before="$(cksum < "$T3S")"
 runon --only agy_profiles
 check_eq  "exit 0" 0 "$RC"
@@ -228,7 +229,7 @@ check_eq  "one profile home exists" 1 "$homes"
 RC=0
 (cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
 check_eq  "antigravity-profiles --check --profile design is rc 0" 0 "$RC"
-check_has "the allowlist line is printed ready to paste" '"antigravity_design"' "$OUT"
+check_has "the missing line is printed ready to paste" '"antigravity_design"' "$OUT"
 check_has "the narrow list is the operator's to paste" "instance_narrow" "$OUT"
 check_has "status row reads updated" "agy_profiles *updated" "$OUT"
 check_eq  "the T3 settings file is not written by this step" "$before" "$(cksum < "$T3S")"
@@ -237,6 +238,14 @@ echo "--only agy_profiles: a second run changes nothing"
 runon --only agy_profiles
 check_eq  "exit 0" 0 "$RC"
 check_has "status row reads up-to-date" "agy_profiles *up-to-date" "$OUT"
+check_has "the list still lacks the id, so it is printed again" "instance_narrow" "$OUT"
+for cfg in '{"t3":{"instance_narrow":["codex","antigravity_design"]}}' '{}'; do
+    printf '%s' "$cfg" > "$HOME/.himmel/config.json"
+    runon --only agy_profiles
+    check_eq  "$cfg: exit 0" 0 "$RC"
+    check_eq  "$cfg: nothing is said about the list" 0 "$(grep -c 'instance_narrow' <<< "$OUT")"
+done
+rm -f "$HOME/.himmel/config.json"
 
 echo "--only agy_profiles: a bad flag value is a failed row, not a silent off"
 RC=0
