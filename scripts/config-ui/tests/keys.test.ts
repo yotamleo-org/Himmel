@@ -109,10 +109,10 @@ test("text that somebody wrote into the file of results is not shown", async () 
   hold("OPENAI_API_KEY", "openai-value");
   mkdirSync(dirname(results), { recursive: true });
   const tested = new Date(t).toISOString();
-  for (const entry of [{ found: "planted", tested }, { found: "ok", tested: "planted" }, { works: "yes", why: "planted", tested }]) {
+  for (const entry of [{ found: "planted", tested }, { found: 7700112233, tested }, { found: "ok", tested: "planted" }, { works: "yes", why: "planted", tested }]) {
     writeFileSync(results, JSON.stringify({ OPENAI_API_KEY: entry }));
     const { text, doc } = await b.list();
-    expect(text).not.toContain("planted");
+    expect(text).not.toMatch(/planted|7700112233/);
     expect(row(doc, "OPENAI_API_KEY")).toMatchObject({ works: "unknown", tested: null });
   }
 });
