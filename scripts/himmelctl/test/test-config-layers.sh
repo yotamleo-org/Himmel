@@ -59,6 +59,8 @@ has "reset with a place clears only that place" "CR_PROFILE: paid (layer: himmel
 run reset CR_PROFILE > /dev/null
 has "reset without one clears the computer's own" "CR_PROFILE: (unset) (layer: default)" "$(run get CR_PROFILE)"
 
+mkdir -p "$tmp/project/.claude"
+jq -n --arg n "$tmp/notes" '{env: {LUNA_VAULT_PATH: $n}}' > "$tmp/project/.claude/settings.local.json"
 run set commit.tracker local --layer project > /dev/null
 is "a setting with its own path takes the place too" 1 "$(line TRACKER=local "$tmp/project/.himmel/project.conf")"
 run set commit.ticketIdRequired on --layer project > /dev/null
