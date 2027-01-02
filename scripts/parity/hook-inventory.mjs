@@ -18,7 +18,7 @@ const OPS_HOOKS = 'marketplace/plugins/himmel-ops/hooks/hooks.json';
 const KEY_COLUMNS = ['name', 'event', 'matcher'];
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied']);
 const REFUSING_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'UserPromptSubmit', 'Stop', 'SubagentStop']);
-const LAUNCHERS = new Set(['run-node.sh', 'run-hook-with-bash.js', 'himmel-scope.sh', 'translate-tool-call.sh', 'stop-queue.mjs', 'phase-entry.sh', 'ask-program.sh']);
+const LAUNCHERS = new Set(['session-entry.mjs', 'run-node.sh', 'run-hook-with-bash.js', 'himmel-scope.sh', 'translate-tool-call.sh', 'stop-queue.mjs', 'phase-entry.sh', 'ask-program.sh']);
 const ADAPTER_PARTS = new Set(['antigravity-hook-adapter', 'run-node', 'hook-jq', 'himmel-scope', 'workflow-guards']);
 const MODE = /^(open|closed|closed-when:[A-Za-z_][A-Za-z0-9_]*=\S+)$/;
 const SWALLOWED = /(?:;|\|\|)\s*(?:exit 0|true|:|(?:echo|printf)\b(?:"[^"]*"|'[^']*'|>&\d|[^"'|&;])*)\s*;?\s*$/;
@@ -62,7 +62,7 @@ function claudeNames(command) {
     const program = command.match(/\bexec ([A-Za-z0-9._ -]+)/);
     if (program) names.push(program[1].trim().replace(/ +/g, '-'));
   }
-  if (names.length === 0 || (names.length > 1 && !command.includes(' --chain '))) {
+  if (names.length === 0 || (names.length > 1 && !/ --chain |\/session-entry\.mjs" /.test(command))) {
     fail(`cannot tell which hook this command runs: ${command.slice(0, 200)}`);
   }
   return names;

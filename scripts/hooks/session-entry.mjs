@@ -67,7 +67,7 @@ const hasWork = {
 
 function run(script) {
   return new Promise((done) => {
-    const child = spawn("sh", [join(hooks, "../lib/run-node.sh"), join(hooks, "run-hook-with-bash.js"), script], { stdio: ["pipe", "pipe", "inherit"] });
+    const child = spawn("/bin/sh", [join(hooks, "../lib/run-node.sh"), join(hooks, "run-hook-with-bash.js"), script], { stdio: ["pipe", "pipe", "inherit"] });
     let out = "";
     child.stdout.on("data", (chunk) => { out += chunk; });
     child.stdin.on("error", () => {});
@@ -80,13 +80,14 @@ function run(script) {
 const due = process.argv.slice(2).filter((script) => unreadable || (hasWork[basename(script)]?.() ?? true));
 const ran = await Promise.all(due.map(run));
 const said = ran.map((r) => r.out).filter(Boolean);
+const answers = said.map((s) => { try { return JSON.parse(s); } catch { return { systemMessage: s }; } });
+const reasons = answers.filter((a) => a.decision === "block").map((a) => a.reason);
+const notices = answers.map((a) => a.systemMessage).filter(Boolean);
 if (said.length > 1) {
-  const answers = said.map((s) => { try { return JSON.parse(s); } catch { return { systemMessage: s }; } });
-  const reasons = answers.filter((a) => a.decision === "block").map((a) => a.reason);
-  const notices = answers.map((a) => a.systemMessage).filter(Boolean);
   console.log(JSON.stringify({
     ...(reasons.length && { decision: "block", reason: reasons.join(" ALSO: ") }),
     ...(notices.length && { systemMessage: notices.join("\n") }),
   }));
 } else if (said.length) console.log(said[0]);
-process.exitCode = ran.some((r) => r.code === 2) ? 2 : Math.max(0, ...ran.map((r) => r.code));
+const codes = ran.map((r) => r.code);
+process.exitCode = codes.includes(2) ? 2 : reasons.length ? 0 : Math.max(0, ...codes);
