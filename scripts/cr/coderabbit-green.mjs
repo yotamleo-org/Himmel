@@ -44,9 +44,14 @@ export function message(number, head, count, file) {
 const gitIn = (repo) => (args, extra = {}) => gitClean(['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'], ...extra });
 const pagesOf = (git) => join(git(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'cr-coderabbit-points');
 
-function patchOf(git, head) {
-  const base = git(['merge-base', 'origin/main', head]).trim();
-  return git(['patch-id', '--verbatim'], { input: git(['diff', '-U0', base, head]) }).split(' ')[0];
+function isJoinOf(git, seen, head) {
+  const main = git(['merge-base', 'origin/main', head]).trim();
+  try {
+    return git(['merge-tree', '--write-tree', seen, main]).trim() === git(['rev-parse', `${head}^{tree}`]).trim();
+  } catch (e) {
+    if (e.status === 1) return false;
+    throw e;
+  }
 }
 
 function pointsOf(git, number, head) {
@@ -63,7 +68,7 @@ function pointsOf(git, number, head) {
     const file = join(dir, f);
     const text = readFileSync(file, 'utf8');
     const seen = /^# .* at ([0-9a-f]{40})$/m.exec(text)[1];
-    if (seen !== head && !(has(seen) && patchOf(git, seen) === patchOf(git, head))) return [];
+    if (seen !== head && !(has(seen) && isJoinOf(git, seen, head))) return [];
     const answers = `${file.slice(0, -3)}.answers.jsonl`;
     const answered = new Set((existsSync(answers) ? readFileSync(answers, 'utf8').split('\n') : []).filter(Boolean).map((l) => JSON.parse(l).point));
     return [...text.matchAll(/^(\d+)\. (critical|major|minor)\n> (.*)$/gm)]
@@ -104,7 +109,10 @@ export function pass({ repo, inbox, list, look, send, now = Date.now, log = cons
   const rowsFile = join(common, 'cr-coderabbit-reviews.jsonl');
   const reviewed = () => (existsSync(rowsFile) ? readFileSync(rowsFile, 'utf8').split('\n') : [])
     .filter((l) => l.includes('"status":"reviewed"')).map((l) => JSON.parse(l));
-  const patch = (head) => patchOf(git, head);
+  const patch = (head) => {
+    const base = git(['merge-base', 'origin/main', head]).trim();
+    return git(['patch-id', '--stable'], { input: git(['diff', base, head]) }).split(' ')[0];
+  };
   const trust = git(['show', 'origin/main:scripts/ci/ci-trust-paths.txt']).split('\n').filter((l) => l && !l.startsWith('#')).map((l) => new RegExp(l));
   const heads = new Set(reviewed().map((r) => r.head));
 

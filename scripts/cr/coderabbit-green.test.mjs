@@ -152,27 +152,28 @@ test('a point stays open until it is answered, also after a join of main, and a 
   assert.deepEqual(open(f, f.commit('a.txt', 'more\n')), []);
 });
 
-test('a join that changes the line next to the change keeps the point, a change of spaces alone is a new version', () => {
+test('a join that changes the line next to the change keeps the point, a change of spaces or of the place is a new version', () => {
   const f = fixture();
   const text = (...lines) => `${lines.join('\n')}\n`;
   f.git('checkout', '-q', 'main');
-  f.commit('a.py', text('a', 'b', 'c', 'd', 'e'));
+  f.commit('a.py', text('a', 'b', 'c', 'd', 'e', 'b'));
   f.git('push', '-q', 'origin', 'main');
   f.git('fetch', '-q', 'origin');
   f.git('checkout', '-q', '-b', 'b1');
-  const first = f.commit('a.py', text('a', 'if x:', 'c', 'd', 'e'));
+  const first = f.commit('a.py', text('a', 'if x:', 'c', 'd', 'e', 'b'));
   f.git('push', '-q', 'origin', 'HEAD:refs/pull/1/head');
   f.go([pr(1, first)], { out: { outcome: 'completed', findings: [MAJOR] } });
   const before = f.git('rev-parse', 'origin/main');
   f.git('checkout', '-q', 'main');
-  f.commit('a.py', text('a', 'b', 'c', 'D', 'e'));
+  f.commit('a.py', text('a', 'b', 'c', 'D', 'e', 'b'));
   f.git('push', '-q', 'origin', 'main');
   f.git('fetch', '-q', 'origin');
   f.git('checkout', '-q', 'b1');
   f.git('merge', '-q', '--no-edit', 'origin/main');
   f.git('update-ref', 'refs/remotes/origin/main', before);
   assert.equal(open(f, f.git('rev-parse', 'HEAD')).length, 1, 'also when this clone has not seen the new main yet');
-  assert.deepEqual(open(f, f.commit('a.py', text('a', '  if x:', 'c', 'D', 'e'))), []);
+  assert.deepEqual(open(f, f.commit('a.py', text('a', '  if x:', 'c', 'D', 'e', 'b'))), []);
+  assert.deepEqual(open(f, f.commit('a.py', text('a', 'b', 'c', 'D', 'e', 'if x:'))), []);
 });
 
 test('an open thread of CodeRabbit on GitHub is open, a resolved one and the thread of a person are not', () => {
