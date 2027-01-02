@@ -179,6 +179,7 @@ scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/cr/test-impacted-suites.sh scripts/cr/test-impacted-suites-b.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
 scripts/config-ui/public/app.js scripts/evidence/test-driver-key-store.sh
+scripts/config-ui/tests/stub-himmelctl.js scripts/evidence/test-driver-key-store.sh
 scripts/docs/check-llms-links.sh scripts/ci/test-protected-limits.sh
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
