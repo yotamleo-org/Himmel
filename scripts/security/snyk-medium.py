@@ -8,6 +8,7 @@ night: what the model calls a danger stands in <state folder>/medium.json, and t
 Exit: 0 done, 1 something was told to the chief or rung, 2 no finished scan, 3 it broke and told nobody.
 """
 from datetime import date
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,6 @@ import traceback
 
 HERE = Path(__file__).resolve().parent
 LIST = 'scripts/security/snyk-code-triage.tsv'
-MODEL = 'claude-sonnet-5-6'
 AROUND = 40
 PATIENCE = 3
 
@@ -40,6 +40,11 @@ def run(*argv, cwd=None, env=None, check=True):
     if check and done.returncode:
         raise RuntimeError(f'{Path(str(argv[0])).name} {argv[1]} ended with {done.returncode}: {(done.stderr or done.stdout).strip()[-300:]}')
     return done.stdout
+
+
+@cache
+def model():
+    return run('bash', HERE.parent / 'lib/supported-models.sh', 'list', '--current', '--family', 'sonnet').split()[0]
 
 
 def tell(worker, reason, log, cause, todo):
@@ -95,7 +100,7 @@ def ask(repo, head, items, work):
                                              'flagged lines': [item['locations'][0]['physicalLocation']['region']['startLine'] for item in items], 'files': code}, indent=1).replace('@', '\\u0040'), encoding='utf-8')
     try:
         with open(work / 'prompt', encoding='utf-8') as prompt:
-            done = subprocess.run(['bash', str(HERE.parent / 'lib/plan-claude.sh'), '--model', MODEL, '--system-prompt', ORDER, '--json-schema', json.dumps(SCHEMA), '--output-format', 'json',
+            done = subprocess.run(['bash', str(HERE.parent / 'lib/plan-claude.sh'), '--model', model(), '--system-prompt', ORDER, '--json-schema', json.dumps(SCHEMA), '--output-format', 'json',
                                    '--tools', '', '--strict-mcp-config', '--safe-mode', '--no-session-persistence', '--permission-mode', 'dontAsk', '--max-turns', '4'],
                                   cwd=work, stdin=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace', timeout=600, check=False)
     except subprocess.TimeoutExpired:
@@ -191,7 +196,7 @@ The program that made this change proved before sending it: it only adds lines t
             run('git', '-C', tree, 'push', '-q', '--force-with-lease', 'origin', f'{head}:refs/heads/{branch}')
             pr = run('gh', 'pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body-file', Path(place) / 'body', cwd=tree).strip().rsplit('/', 1)[-1]
             if hand_on:
-                run(hand_on, pr, head, MODEL, MODEL, cwd=repo)
+                run(hand_on, pr, head, model(), model(), cwd=repo)
             else:
                 run('gh', 'pr', 'merge', pr, '--squash', '--auto', '--match-head-commit', head, cwd=tree)
             print(f'pull request #{pr} with {len(rows)} lines')
@@ -220,12 +225,12 @@ def night(repo, report_file, state_dir, ticket, hand_on=None):
             was = known['seen'].get(f'{name} {mark}', {'nights': 0})
             if 'verdict' not in was:
                 answer = ask(report['repo'], report['head'], found[name], Path(place)) if mark else None
-                was = {'verdict': answer[0], 'reason': answer[1], 'date': today} if answer else {'nights': was['nights'] + 1}
+                was = {'verdict': answer[0], 'reason': answer[1], 'model': model(), 'date': today} if answer else {'nights': was['nights'] + 1}
             seen[f'{name} {mark}'] = was
             line = found[name][0]['locations'][0]['physicalLocation']['region']['startLine']
             print(f"{was.get('verdict', 'no answer')}: {rule} {file}:{line}: {was.get('reason', '')}")
             if was.get('verdict') == 'harmless':
-                take.append([name, 'false-positive', rule, file, f"{Path(file).name}:{line}: {was['reason']} Read by {MODEL}, {was['date']}.", mark])
+                take.append([name, 'false-positive', rule, file, f"{Path(file).name}:{line}: {was['reason']} Read by {was['model']}, {was['date']}.", mark])
             elif was.get('nights', 0) >= PATIENCE:
                 tell('snyk-night', 'medium-without-an-answer', log, f"{rule} in {file}:{line} has no answer since {was['nights']} nights", 'read the place and say whether it is harmless')
                 rc = 1
