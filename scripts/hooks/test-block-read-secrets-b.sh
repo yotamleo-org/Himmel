@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the secrets guard refuses and allows as in test-block-read-secrets.sh (the rows from 7366 on).
-# selector: names test-block-read-secrets.sh block-read-secrets.sh cursor.json codex.json antigravity.json grok.json block-bank-lift-writes.sh append-results.sh queue-lock.sh load-dotenv.sh restart-bridge.sh himmel-tmp.sh run-hook-with-bash.js index.js settings.json api-credit-state.mjs
+# Promise: the secrets guard refuses and allows as in test-block-read-secrets.sh (the rows from 5484 on).
+# selector: names scripts/hooks/test-block-read-secrets.sh scripts/hooks/block-read-secrets.sh cursor.json scripts/harnesses/codex.json scripts/harnesses/antigravity.json scripts/harnesses/grok.json scripts/hooks/block-bank-lift-writes.sh scripts/handover/chief-kit/append-results.sh scripts/handover/queue-lock.sh scripts/lib/load-dotenv.sh scripts/telegram/restart-bridge.sh scripts/lib/himmel-tmp.sh scripts/hooks/run-hook-with-bash.js index.js .claude/settings.json scripts/lib/api-credit-state.mjs .codex/hooks.json marketplace/plugins/himmel-ops/hooks/hooks.json
 set -uo pipefail
 exec bash "$(dirname "$0")/test-block-read-secrets.sh" --part b

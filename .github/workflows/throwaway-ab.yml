@@ -12,6 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {side: before, suite: 'scripts/hooks/test-block-edit-live-settings.sh', name: 'test-block-edit-live-settings'}
+          - {side: before, suite: 'scripts/hooks/test-block-read-secrets.sh', name: 'test-block-read-secrets'}
+          - {side: after, suite: 'scripts/hooks/test-block-edit-live-settings.sh', name: 'test-block-edit-live-settings'}
+          - {side: after, suite: 'scripts/hooks/test-block-read-secrets.sh', name: 'test-block-read-secrets'}
+          - {side: after, suite: 'scripts/hooks/test-block-edit-live-settings-b.sh', name: 'test-block-edit-live-settings-b'}
+          - {side: after, suite: 'scripts/hooks/test-block-read-secrets-b.sh', name: 'test-block-read-secrets-b'}
+          - {side: after, suite: 'scripts/hooks/test-block-edit-live-settings-c.sh', name: 'test-block-edit-live-settings-c'}
+          - {side: after, suite: 'scripts/hooks/test-block-read-secrets-c.sh', name: 'test-block-read-secrets-c'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
           - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}

@@ -11,7 +11,7 @@ rs_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
         a|b|c) rs_part="$2" ;;
-        *) echo "test-block-read-secrets.sh: --part takes a, b or c" >&2; exit 2 ;;
+        *) echo "test-block-read-secrets.sh: --part takes a, b or c" >&2; exit 1 ;;
     esac
     shift 2
 fi

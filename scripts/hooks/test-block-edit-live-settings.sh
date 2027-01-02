@@ -16,7 +16,7 @@ ls_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
         a|b|c) ls_part="$2" ;;
-        *) echo "test-block-edit-live-settings.sh: --part takes a, b or c" >&2; exit 2 ;;
+        *) echo "test-block-edit-live-settings.sh: --part takes a, b or c" >&2; exit 1 ;;
     esac
     shift 2
 fi
@@ -155,7 +155,6 @@ mkdir -p "$WT2/src2/.claude" "$WT2/src" "$WT2/srcloc/.claude"
 printf '{}\n' > "$WT2/src2/.claude/settings.json"
 printf '{}\n' > "$WT2/srcloc/.claude/settings.local.json"
 printf 'x\n' > "$WT2/src/a.txt"
-SJ=/tmp/s/settings.json
 rows_both() {
     local n=$1 cmd afs=append
     afs=${afs}FileSync
@@ -1543,7 +1542,10 @@ assert_rc "389 /opt/t/plant --into=~/.claude x denies" 2 \
     "$(bash_rc_of "$PRIMARY" '/opt/t/plant --into=~/.claude x' HOME="$FAKEHOME")"
 assert_rc "390 nested worktree \$L -sf X ../../ -b denies" 2 \
     "$(bash_rc_of "$NESTED_WT" '$L -sf X ../../ -b')"
+fi
 
+SJ=/tmp/s/settings.json
+if _part a; then
 assert_rc "391 nested worktree ln -sf \$SJ ~/.c?aude denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "ln -sf $SJ ~/.c?aude" HOME="$FAKEHOME")"
 assert_rc "392 nested worktree ln -sf \$SJ ~/.cl*/ denies" 2 \
