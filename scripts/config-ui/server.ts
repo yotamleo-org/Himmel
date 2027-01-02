@@ -467,8 +467,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     absorb(listed(readConfLayers(env)));
     const notRead = (status: number): void => { if (status === 4) unread = true; else failed = true; };
     const stored = (names: string[], at = "/", flags: string[] = []) => resolveSecretsAsync(at, names.filter(projectKeyName), { ...env, CREDENTIALS_DIRECTORY: "", ...Object.fromEntries(names.filter(projectKeyName).map((n) => [n, ""])) }, notRead, flags);
-    const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => stored(names))]);
-    const ofProjects = await Promise.all((await keyringProjects(env, notRead)).map(async (path) => stored(await keyringNames("/", env, notRead, ["--kept-for", path]), "/", ["--kept-for", path])));
+    const [served, own, projects] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => stored(names)), keyringProjects(env, notRead)]);
+    const ofProjects = await Promise.all(projects.map(async (path) => stored(await keyringNames("/", env, notRead, ["--kept-for", path]), "/", ["--kept-for", path])));
     absorb([own, ...ofProjects].flatMap((m) => Object.values(m)).flatMap((v) => [v, keptKey(v).key, keychainText(v)]).filter(Boolean));
     const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
     for (const values of [served, decoded]) {

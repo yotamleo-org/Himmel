@@ -2,7 +2,7 @@
 // project settings are written by Save only, and a setup path changes only after a dry-run is confirmed.
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes, randomInt } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
@@ -22,6 +22,7 @@ test.afterEach(async () => {
 
 const canary = () => `${randomInt(100_000_000, 999_999_999)}:${randomBytes(27).toString("base64url").slice(0, 35)}`;
 const NAME = "TELEGRAM_BOT_TOKEN";
+const HELD = "TELEGRAM_BRIDGE_BOT_TOKEN";
 
 async function open(page: Page, conf?: string, tile = "secrets") {
   kdir = mkdtempSync(join(tmpdir(), "setup-e2e-keyring-"));
@@ -90,8 +91,8 @@ test("J5. a saved secret is set in the store and its value is nowhere else", asy
   await expect(row).toContainText("saved");
   await expect(row.locator(".st")).toHaveText("set");
   await expect(row.locator("input")).toHaveValue("");
-  expect(readFileSync(store(), "utf8")).toContain(`${NAME}=${secret}`);
-  expect(statSync(store()).mode & 0o777).toBe(0o600);
+  expect(k.get(HELD)).toBe(secret);
+  expect(existsSync(store())).toBe(false);
   expect(await leaks(page, secret)).toEqual([]);
   await page.goto("about:blank");
   await page.goto(`${h.url}&page=setup`);
@@ -141,7 +142,8 @@ test("J5. remove with text in the field removes and does not save", async ({ pag
   await expect(row).toContainText("removed");
   await expect(row.locator(".st")).toHaveText("not set");
   await expect(row.locator("input")).toHaveValue("");
-  expect(readFileSync(store(), "utf8")).not.toContain(NAME);
+  expect(k.get(HELD)).toBeNull();
+  expect(existsSync(store())).toBe(false);
 });
 
 test("J5. a refused value shows the reason, writes nothing and is not echoed", async ({ page }) => {
@@ -166,7 +168,8 @@ test("J5. remove drops the secret and the row reads not set", async ({ page }) =
   await row.locator('button[data-act="setup-remove"]').click();
   await expect(row).toContainText("removed");
   await expect(row.locator(".st")).toHaveText("not set");
-  expect(readFileSync(store(), "utf8")).not.toContain(secret);
+  expect(k.get(HELD)).toBeNull();
+  expect(existsSync(store())).toBe(false);
   expect(await leaks(page, secret)).toEqual([]);
 });
 
