@@ -98,14 +98,14 @@ const costView = { open: [] };
 let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
-let settings = null, settingsUi = newUi(), settingsGen = 0;
+let settings = null, settingsUi = newUi(), settingsGen = 0, inSetList = false;
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
 const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, settings, settingsUi })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") loadSettings(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => { inSetList = !!document.activeElement?.closest?.(".set-list"); return withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, settings, settingsUi })); }, afterPaint: () => { if (inSetList) $(".set-list a[aria-current]")?.focus(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") loadSettings(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -275,15 +275,9 @@ async function loadFleet() {
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
 }
 
-function settingsFocus() {
-  const had = document.activeElement?.closest?.(".set-list");
-  return () => { if (had) $(".set-list a[aria-current]")?.focus(); };
-}
-
 function paint() {
   const buildOpen = $("#top details")?.open;
   const focusBuild = document.activeElement === $("#top summary");
-  const focusSettings = settingsFocus();
   const keep = document.activeElement && document.activeElement.id === "q" ? document.activeElement.selectionStart : null;
   const focusK = document.activeElement && document.activeElement.matches && document.activeElement.matches(".row-head") ? document.activeElement.dataset.k : null;
   const focusB = document.activeElement && document.activeElement.matches && document.activeElement.matches(".bhead") ? document.activeElement.dataset.b : null;
@@ -304,7 +298,6 @@ function paint() {
   const buildDetails = $("#top details");
   if (buildOpen && buildDetails) buildDetails.open = true;
   if (focusBuild) $("#top summary")?.focus();
-  focusSettings();
   renderPages();
   $("#where").textContent = `${location.host} · ${feed && feed.target ? feed.target.scope : "?"} scope`;
   if (focusK !== null) { for (const h of document.querySelectorAll(".row-head")) if (h.dataset.k === focusK) { h.focus(); break; } }
