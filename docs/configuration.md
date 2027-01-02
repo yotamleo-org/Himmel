@@ -628,6 +628,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `handover.root` | no | `scripts/himmelctl/bin.js` | Directory holding handover state. |
 | `luna.vaultPath` | no | `scripts/himmelctl/bin.js` | Absolute path of the luna vault. |
 | `himmel.repo` | no | `scripts/himmelctl/bin.js` | Absolute path of the himmel checkout. |
+| `minerva.gate` | no | `scripts/himmelctl/bin.js` | Before the first line of code. |
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
 | `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
@@ -742,6 +743,7 @@ sites are changed here.
 | Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
+| What a ticket needs first (`scripts/minerva/minerva.sh`) | `HIMMEL_MINERVA_GATE`, `TRACKER`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER`, `CONVENTIONAL_COMMITS` |
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
@@ -833,6 +835,43 @@ Every commit and the title of the pull request name the issue, like
 `fix: the player no longer falls through the floor (#12)`. The text of the pull
 request says `Fixes #12`: GitHub then links the two and closes the issue at the
 merge.
+
+#### Minerva: before the first line of code
+
+Before the first line of code an agent tells Himmel which files it will change and
+about how many new lines, and answers four questions: do two programs write the same
+record, does putting the old version back undo it, how does it know that the plan is
+right (seen, read or a guess), is it something that does not exist yet? It also writes
+down the check: how one sees, from end to end, that the change does what the ticket
+asks, and what that check shows today. A fault is made to happen first, and
+nothing starts on a guess. Himmel answers with a level:
+
+| Level | When | What happens |
+|---|---|---|
+| 1 | everything else | the agent goes on at once |
+| 2 | 200 new lines or more; or 50 when it touches installing, setting up or updating, or when two programs write the same record | a plan of at most a page, read once by another model |
+| 3 | 200 new lines or more, and also ten files in three folders, 300 lines of a page that users see, or something that putting the old version back does not undo | the same, after a small try when it is something new |
+
+When two programs write the same record or one waits for the other, the plan also has
+a small TLA+ model of it, or the bad orders walked through by hand where no checker
+is there. The plan also says what could stop the ticket later: a place to test, a sign-in, a
+decision that only you can take, another open change on the same files. The agent asks
+for those before it builds, not at the end.
+
+```bash
+himmelctl minerva                     # what to answer
+himmelctl minerva start 12 --lines 40 --two-writers no --undo yes --sure seen --new no \
+  --check "walk over the gap: the player jumps" --today "the player falls" src/player.js
+himmelctl minerva check 12            # has the change become larger than you said?
+himmelctl minerva show 12             # level, answers and the check, as JSON
+```
+
+`minerva start` writes the level, the check, the plan and the answer of the other model on the
+ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
+says what is missing. Tests and docs do not count as program code. It is on by
+default. Switch it off on the Configuration page, or with
+`himmelctl config set minerva.gate off`: in the folder of a project for that project
+only, elsewhere for the whole computer.
 
 #### Conventional Commits
 

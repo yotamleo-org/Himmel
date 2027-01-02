@@ -75,8 +75,8 @@ function withRecords() {
     ["row.open", "pull-34", { id: "pull-34", type: "pull", data: { repo: "o/n", number: 34, ticket: "PROJ-34", head: HEAD, step: "On hold", since: "2026-01-15T11:00:00Z", waits_for: "chief", hold_reason: "Held for review", checks: "none", conflict: "no", queued: "no", merged_at: "" } }],
     ["pr.go_step", "PROJ-35", { number: 35, head_sha: HEAD, step: "go-signed", note: "not for the page" }],
   ]);
-  put(at.design("PROJ-33-plan.md"), "# Plan\n\nOPERATOR-CRITICAL: spend-grant\n");
-  put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\nSPEC CLEAN\n");
+  put(at.design("PROJ-33-plan.md"), "# Plan\n");
+  put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\n- **o1** (minor; operator-critical: spend-grant) the step buys a paid seat\n\nSPEC CLEAN\n");
   execFileSync(process.execPath, [join(import.meta.dir, "../../telegram/chief-route.ts"), "round-seed", "--all", join(src.bucket, "specs")], { env: { PATH: process.env.PATH, HOME: b.db.home }, stdio: "ignore" });
   for (const n of [37, 42, 43]) put(at.ack(`feat+proj-${n}-x.page`), page(1000));
   put(at.ack("feat+proj-42-x.ack"), page(1000));
