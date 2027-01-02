@@ -162,6 +162,31 @@ test("a model's key is saved only with the password, and the old test result goe
   expect(row((await b.list()).doc, change.name)).toMatchObject({ there: true, works: "unknown", tested: null });
 });
 
+test("the result goes as well when the setup page saves the key, or when the key is changed during the test", async () => {
+  mkdirSync(dirname(results), { recursive: true });
+  writeFileSync(results, JSON.stringify({ JIRA_API_TOKEN: { found: "ok", tested: new Date(t).toISOString() } }));
+  hold("JIRA_API_TOKEN", "old-value");
+  expect(row((await b.list()).doc, "JIRA_API_TOKEN")).toMatchObject({ works: "yes" });
+  expect((await b.post("/api/setup/secret", { name: "JIRA_API_TOKEN", op: "set", value: "new-value" })).status).toBe(200);
+  expect(row((await b.list()).doc, "JIRA_API_TOKEN")).toMatchObject({ there: true, works: "unknown", tested: null });
+  hold("OPENROUTER_API_KEY", "old-value");
+  answer = () => b.post("/api/config/key", { name: "OPENROUTER_API_KEY", value: "new-value", password: b.password }).then(() => new Response("{}")) as unknown as Response;
+  expect((await b.post("/api/keys/test", { name: "OPENROUTER_API_KEY" })).status).toBe(409);
+  expect(row((await b.list()).doc, "OPENROUTER_API_KEY")).toMatchObject({ there: true, works: "unknown", tested: null });
+});
+
+test("a line that only waits for its key is no key, and a broken settings file does not take the list away", async () => {
+  const file = join(home, ".claude", "channels", "telegram", ".env");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "TELEGRAM_BOT_TOKEN=<your token>\n");
+  for (const settings of ["{", '{"version":1,"keys":{"store":5}}']) {
+    writeFileSync(join(home, ".himmel", "config.json"), settings);
+    const { doc } = await b.list();
+    expect(doc.store).toBe("keyring");
+    expect(row(doc, "TELEGRAM_BOT_TOKEN")).toMatchObject({ there: false, kept: null });
+  }
+});
+
 test("a key in an old file is not tested, and a name that is not in the list is refused", async () => {
   const file = join(home, ".claude", "channels", "telegram", ".env");
   mkdirSync(dirname(file), { recursive: true });
