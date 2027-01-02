@@ -348,7 +348,7 @@ closed = sorted(k for k in old.keys() - current.keys() if not all_in(old[k], arr
 new = sorted(new)
 # An existing row promoted to High/Critical also deserves an alert.
 escalated = [k for k, was in before.items() if k in worse or (RANK[current[k]['severity']] >= 3 and RANK[was] < RANK[current[k]['severity']])]
-# A code finding that nobody has judged rings at any level: the medium ones piled up unseen.
+# A code finding that nobody has judged rings from medium on, the lowest level the scan reads: the medium ones piled up unseen.
 high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3 or 'snyk-code' in current[k]['sources']]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'

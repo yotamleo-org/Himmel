@@ -354,7 +354,6 @@ if [ $((used_code + 1)) -gt "$CODE_CAP" ]; then
     code_status="quota"
     printf 'null\n' > "$tmp/code.json"
 else
-    # A clean copy of the commit: no leftovers of the work folder, and the project's address, without which a finding has no id.
     git clone -q --depth 1 "file://$repo" "$tmp/tree" 2> "$tmp/clone.err" \
         || { err "cannot copy the commit to scan: $(head -c 300 "$tmp/clone.err")"; exit 2; }
     if url="$(git -C "$repo" remote get-url origin 2>/dev/null)"; then git -C "$tmp/tree" remote set-url origin "$url"; fi

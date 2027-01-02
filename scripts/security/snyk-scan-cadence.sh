@@ -46,7 +46,6 @@ cmd_run() {
     bash "$SCAN" --repo "$repo" ${args[@]+"${args[@]}"} > "$out" 2>&1
     rc=$?
     cat "$out"
-    # Every night the audit says what is new, once for each finding; the scan alone would ring every night or never again.
     if [ -n "$nightly" ] && [ "$rc" -le 1 ]; then
         bash "$ALERT" clear snyk-scan
         bash "$AUDIT" run --repo "$repo" > "$STATE_DIR/last-audit.log" 2>&1 && { cat "$STATE_DIR/last-audit.log"; return 0; }

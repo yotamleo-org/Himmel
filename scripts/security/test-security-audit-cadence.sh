@@ -325,7 +325,7 @@ class Audit(unittest.TestCase):
         self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
         self.assertEqual(self.alerts(), 1)
 
-    # A new code finding rings once at any level, and a package finding only from high on.
+    # A new code finding rings once, a medium one too, and a package finding only from high on.
     def test_medium_code_finding_rings_once(self):
         self.scan(10)
         self.run_once()

@@ -213,8 +213,8 @@ rows. A complete refreshed source is compared with its previous successful
 snapshot, not with a forced fresh scan; the cadence cannot detect vendor changes
 until that export/report is refreshed. Concurrent runs on the same state skip.
 New High/Critical rows, promotions to those severities, and every new Snyk Code
-finding that is not on the list of judged findings, whatever its level, notify
-once through the existing cadence alert/keyring-backed sender; a failed send leaves the baseline
+finding of medium level or higher (the scan reads no lower ones) that is not on
+the list of judged findings, notify once through the existing cadence alert/keyring-backed sender; a failed send leaves the baseline
 unchanged for retry. Local state/report failures remain errors.
 
 Limit: cross-source deduplication requires the same normalized file, line and
