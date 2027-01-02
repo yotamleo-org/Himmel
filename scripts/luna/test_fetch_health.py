@@ -793,6 +793,8 @@ class KeyringReaderTests(RedactedCase):
         (self.root / ".env").write_text("FIRECRAWL_API_KEY=dummy-from-dotenv\n")
         loaded = fetch_health.load_repo_env({}, self.root)
         self.assertEqual(loaded["FIRECRAWL_API_KEY"], "dummy-from-keyring")
+        other = fetch_health.load_repo_env({"FIRECRAWL_BASE_URL": "https://fc.example.invalid"}, self.root)
+        self.assertNotIn("FIRECRAWL_API_KEY", other)
 
     def test_a_live_process_value_still_wins(self):
         _kput("BITBUCKET_API_TOKEN", "dummy-from-keyring")

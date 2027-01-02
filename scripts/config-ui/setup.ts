@@ -25,12 +25,12 @@ export type SecretResult = { status: number; body: Record<string, unknown>; audi
 
 type Entry = { name: string; collect: string; feature?: string; required?: string };
 const settings = store.CONFIG_SETTINGS as Entry[];
-const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
+const savable: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
+const entries = savable.map((e) => (e.name === "FIRECRAWL_API_KEY" ? { ...e, collect: "card" } : e));
 
 const EXAMPLES: Record<string, string> = {
   BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
   BITBUCKET_EMAIL: "you@example.com",
-  FIRECRAWL_API_KEY: "<API key from firecrawl.dev>",
   TELEGRAM_BOT_TOKEN: "<token from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_BOT_TOKEN: "<token of a second bot from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_CHAT_ID: "-1001234567890",
@@ -210,8 +210,8 @@ export function accountCreate(b: Record<string, unknown>, o: AccountOpts): Secre
   return { status: 200, body: { status: "set", user: b.user }, audit: { action: "login.create", target: "ui-login", ok: true } };
 }
 
-export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { serviceMode: boolean; session?: boolean }): SecretResult {
-  const e = entries.find((x) => x.name === b.name);
+export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { serviceMode: boolean; session?: boolean }, list = entries): SecretResult {
+  const e = list.find((x) => x.name === b.name);
   if (!e || e.collect !== "file") return fail(400, "not a secret this page can set");
   if (b.op !== "set" && b.op !== "remove") return fail(400, "op must be set or remove");
   const set = b.op === "set";
@@ -240,7 +240,7 @@ export function keyWrite(b: Record<string, unknown>, o: SetupOpts): SecretResult
   const gate = operatorCheck({ requireTty: false });
   if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
   const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
-  const r = secretWrite(change, { ...o, serviceMode: false });
+  const r = secretWrite(change, { ...o, serviceMode: false }, savable);
   if (r.status !== 200) return r;
   const { stored, source } = secretState(b.name, ctxOf(o));
   return { ...r, body: { name: b.name, stored, store: source === "store" ? "file" : source } };
