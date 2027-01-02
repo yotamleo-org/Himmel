@@ -54,9 +54,9 @@ Usage:
 
 Every mode ends with `verdict: <word> <counts>` and a `read-ratio:` line
 (cache_read / (input + cache_read + cache_creation) over the turns used).
-Rows are deduplicated by message.id (a message streams as several rows that
-repeat one usage object) and sorted by timestamp. Needs bash 3.2+ and jq.
-
+Rows are deduplicated by message.id and sorted by timestamp. Rows that a forked
+session copied from its parent (forkedFrom) are never counted, they only say
+what came before its own first request. Needs bash 3.2+ and jq.
 USAGE
   exit 64
 }
@@ -159,7 +159,7 @@ def changes($a; $b; $shapes; $byid):
 . as $raw
 | [ .[] | select(.type == "assistant" and .message.usage != null and .message.id != null)
   | select(.message.model != "<synthetic>" and any(.message.usage | .input_tokens, .cache_read_input_tokens, .cache_creation_input_tokens, .cache_creation; . != null))
-  | { id: .message.id, t: secs,
+  | { id: .message.id, t: secs, own: (.forkedFrom | not),
       in: (.message.usage.input_tokens // 0),
       cr: (.message.usage.cache_read_input_tokens // 0),
       cc: (.message.usage.cache_creation_input_tokens // 0),
@@ -168,15 +168,16 @@ def changes($a; $b; $shapes; $byid):
 | ($rows | group_by(.id) | map(.[0]) | sort_by(.t, .id)) as $T
 | ([ .[] | select(.type == "system" and .subtype == "compact_boundary") | secs | select(. != null) ]) as $C
 | (($T | map(select(.cc > 0)) | last) as $w | if $w != null and $w.h1 > 0 then 3600 else 300 end) as $ttl
-| ($T | map(.cr) | add // 0) as $sumcr
-| ($T | map(.in + .cr + .cc) | add // 0) as $sumall
+| ($T | map(select(.own))) as $O
+| ($O | map(.cr) | add // 0) as $sumcr
+| ($O | map(.in + .cr + .cc) | add // 0) as $sumall
 | def comp($p; $c): any($C[]; . > $p.t and . <= $c.t);
   if $mode == "first-turn" then
-    ($T | first // null) as $f
+    ($O | first // null) as $f
     | if $f == null then empty
       else [ $sid, (if $f.cr > 0 then "warm" else "cold" end), $f.in, $f.cr, $f.cc, $sumcr, $sumall ] | @tsv end
   elif $mode == "idle-gap" then
-    ([ range(1; $T | length) as $i | { p: $T[$i - 1], c: $T[$i] } ]
+    ([ range(1; $T | length) as $i | { p: $T[$i - 1], c: $T[$i] } | select(.c.own) ]
       | map(. + { gap: (.c.t - .p.t), comp: (comp(.p; .c) or ((.c | ctx) < 0.75 * (.p | ctx))) } | select(.comp | not))) as $P
     | ($P | map(select(.gap >= $ttl))) as $cold
     | ($P | map(select(.gap >= 60 and .gap < $ttl))) as $warm
@@ -203,11 +204,11 @@ def changes($a; $b; $shapes; $byid):
             "drop=\($drop)" ]
         | @tsv )
   elif $mode == "summary" then
-    ($T | map(select(($since == null or .t >= $since) and ($until == null or .t <= $until)))) as $W
+    ($O | map(select(($since == null or .t >= $since) and ($until == null or .t <= $until)))) as $W
     | if ($W | length) == 0 then empty
       else
         (reduce $T[] as $x ({ ttl: 300, last_ttl: 300, prev: null, rw: [] };
-          (if .prev != null and ($since == null or $x.t >= $since) and ($until == null or $x.t <= $until)
+          (if .prev != null and $x.own and ($since == null or $x.t >= $since) and ($until == null or $x.t <= $until)
            then cls(.prev; $x; comp(.prev; $x); .ttl) else "kept" end) as $k
           | (if $x.cc > 0 then (if $x.h1 > 0 then 3600 else 300 end) else .ttl end) as $nttl
           | {
@@ -247,7 +248,7 @@ def changes($a; $b; $shapes; $byid):
   else
     ($T | map(select(.t < $event)) | .[-$n:]) as $B
     | ($T | map(select(.t >= $event)) | .[:$n]) as $A
-    | if ($B | length) == 0 or ($A | length) == 0 then empty
+    | if ($B | length) == 0 or ($A | length) == 0 or ($A[0].own | not) then empty
       else
         ([ ($B | last) ] + $A) as $seq
         | ([ cls($seq[0]; $seq[1]; comp($seq[0]; $seq[1]); $ttl) ]) as $K
@@ -258,8 +259,8 @@ def changes($a; $b; $shapes; $byid):
            else "kept" end) as $class
         | [ $sid, $class, ($B | length), ($A | length),
             ($B | mean("cr")), ($B | mean("cc")), ($A | mean("cr")), ($A | mean("cc")),
-            (($A | first).t - ($B | last).t), (($B + $A) | map(.cr) | add // 0),
-            (($B + $A) | map(.in + .cr + .cc) | add // 0) ] | @tsv
+            (($A | first).t - ($B | last).t), (($B + $A) | map(select(.own) | .cr) | add // 0),
+            (($B + $A) | map(select(.own) | .in + .cr + .cc) | add // 0) ] | @tsv
       end
   end
 JQ

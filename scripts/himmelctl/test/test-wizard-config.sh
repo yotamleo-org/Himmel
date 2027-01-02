@@ -707,6 +707,9 @@ in_q8 game reset commit.tracker
 [ "$CFG_RC" -eq 0 ] || fail "caseQ8: reset should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 grep -q '^TRACKER=' "$work/game/.himmel/project.conf" && fail "caseQ8: reset should take the choice out of the project"
 gate_q8 game 'fix: new lock ABC-12' >/dev/null || fail "caseQ8: after the reset the computer's ticket form should count again"
+in_q8 shed reset commit.tracker
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: reset in a project that chose nothing should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+cmp -s "$work/confQ8.before" "$_hQ8/.himmel/himmel.conf" || fail "caseQ8: reset in a project must leave the computer's choice, the other projects use it"
 in_q8 game set commit.tracker local
 [ "$(git -C "$work/game" config himmel.trackerPrefix)" = GAME ] || fail "caseQ8: a local list should be named after the project (got: $CFG_OUT)"
 gate_q8 game 'fix: a softer jump GAME-3' >/dev/null || fail "caseQ8: a commit with GAME-3 should pass"

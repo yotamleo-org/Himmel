@@ -301,6 +301,25 @@ eq "ruled_prs: n counts the ruled findings" "$(jget "$TMP/prs.json" review/criti
 eq "ruled_prs: the sample's PRs are the PRs of the ruled findings" "$(jget "$TMP/prs.json" review/critics/gamma/prs)" "1"
 eq "ruled_prs: the pool counts PRs the same way" "$(jget "$TMP/prs.json" review/pooled/prs)" "1"
 
+if command -v zstd >/dev/null 2>&1; then
+  S="$TMP/split"; mkdir -p "$S"
+  S_ROWS="$(wc -l < "$L" | tr -d ' ')"; S_HALF=$((S_ROWS / 2))
+  head -n $((S_HALF + 5)) "$L" | zstd -cq > "$S/ledger.2026-12-archive.jsonl.zst"
+  tail -n +$((S_HALF + 1)) "$L" > "$S/ledger.jsonl"
+  python3 -I "$GEN" data --ledger "$S/ledger.jsonl" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/split.json" > /dev/null 2>&1; rc=$?
+  eq "split: data exits 0" "$rc" "0"
+  eq "split: a record in an archive and a live part gives the whole record's figures" "$(cmp -s "$OUT" "$TMP/split.json" && echo same || echo differ)" "same"
+  eq "split: no finding of the archived part is lost" "$(jget "$TMP/split.json" review/pooled/findings)" "62"
+  printf 'not zstd' > "$S/ledger.2026-12-archive.jsonl.zst"
+  python3 -I "$GEN" data --ledger "$S/ledger.jsonl" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/split-bad.json" > /dev/null 2>&1; rc=$?
+  eq "split: an unreadable archive is refused, not skipped" "$rc" "2"
+  printf '\377\376\n' | zstd -cq > "$S/ledger.2026-12-archive.jsonl.zst"
+  python3 -I "$GEN" data --ledger "$S/ledger.jsonl" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/split-bad.json" > /dev/null 2>&1; rc=$?
+  eq "split: an archive that holds no text is refused the same way" "$rc" "2"
+else
+  echo "SKIP split-record rows: zstd not on PATH"
+fi
+
 printf 'keep\n' > "$TMP/target.md"
 ln -s "$TMP/target.md" "$TMP/link.md"
 python3 -I "$GEN" render --data "$OUT" --out "$TMP/link.md" > /dev/null 2>&1; rc=$?
