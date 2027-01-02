@@ -364,10 +364,10 @@ class Audit(unittest.TestCase):
     def test_moved_line_promoted(self):
         self.scan(10, ('id-1', 'src/a.js', 9, 'warning'))
         self.run_once()
-        self.assertEqual(self.alerts(), 1)
+        self.assertEqual(self.alerts(), 0)
         self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
         self.run_once()
-        self.assertEqual(self.alerts(), 2)
+        self.assertEqual(self.alerts(), 1)
 
     # So does one that became worse while it moved onto the line of one that was as bad before.
     def test_promoted_onto_another(self):

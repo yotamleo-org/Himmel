@@ -102,7 +102,7 @@ fresh; report warning quota
 night
 check "a night without a finished scan is told" "2 snyk-night no-finished-scan;" "$rc $(alerts)"
 fresh; report warning
-echo '{"last":"2027-01-01","seen":{}}' > "$W/state/medium.json"
+echo '{"last":"2026-12-01","seen":{}}' > "$W/state/medium.json"
 night
 check "missing nights are told" "1 snyk-night nights-without-a-scan;" "$rc $(alerts)"
 
