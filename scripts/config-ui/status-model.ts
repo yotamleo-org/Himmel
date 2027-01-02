@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { branchesOf } from "./status-branches";
 import type { BranchRow } from "./status-db";
@@ -44,11 +44,14 @@ export type Facts = {
   branches?: BranchRow[] | "unread" | null;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
+  /** What is handed in to be merged: the version of each pull request. Absent = nothing is handed in on this machine. */
+  handedIn?: Map<number, string> | null;
   /** The overlay of the fill-order record, as its own export gave it. */
   order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
   /** The newest merged pull requests, newest first, each with its local day. */
   recent?: MergedPr[];
   mainCi?: MainCi | null;
+  prChecks?: PrChecks | null;
   redact?: (s: string) => string;
   /** redact, and no file path. */
   plain?: (s: string) => string;
@@ -59,7 +62,7 @@ export type Facts = {
 export class UnknownVersion extends Error {}
 export const NO_VERSION = "none";
 
-const LABELS = UI.stepLabels as Record<string, string>;
+const LABELS = UI.stepLabels as Record<string, string>, OTHER = UI.otherLabels as Record<string, string>;
 const uiStep = (internal: string) => UI.steps.find((s) => s.internal === internal)?.ui ?? internal;
 type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: boolean][]];
 const STAGES: Row[] = [
@@ -239,6 +242,7 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
       ...(pullStep ? { pullStep } : {}),
       ...(live?.awaitingApproval ? { awaitingApproval: true as const } : {}),
       ...(live?.autoMerge ? { autoMerge: true as const } : {}),
+      ...(mine && rawLive?.head && f.handedIn?.get(p.number) === rawLive.head ? { handedIn: true as const } : {}),
       ticket,
     };
   });
@@ -597,6 +601,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const isHere = (p: Pr) => [...ticketsOf(p)].some((t) => shown.has(t));
   const openPullRequests: StatusModel["openPullRequests"] = f.github && f.slug ? prs.filter((p) => !unread(p)).map((p) => ({
     ...p, repo: f.slug!, scope: !p.ticket ? "unlinked" : isHere(p) ? "here" : "elsewhere",
+    ...(f.github!.get(p.number)?.title ? { title: plain(f.github!.get(p.number)!.title) } : {}), ...(f.github!.get(p.number)?.createdAt ? { opened: f.github!.get(p.number)!.createdAt } : {}),
   })) : null;
   const noDb = !db || f.sources.db.state === "error", missed = (r: Read | undefined) => !r || r.unread;
   const blind: Record<StepId, boolean> = {
@@ -604,7 +609,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     "agent/blocked": missed(f.waits?.blocked), "todo/proof": missed(f.waits?.proofs),
     "todo/sign": !f.questions || !f.specsRead || name !== f.jira?.current, "todo/decide": !f.owed || f.sources.owed.state === "error",
   };
-  const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;
+  const gates = CHAIN.tips.gates as Record<string, string>;
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
@@ -645,9 +650,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],
     ...(f.tracker && f.tracker !== "jira" ? { tracker: f.tracker } : {}),
     sources: f.sources,
-    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: gates[id][0], gateWhy: gates[id][1],
+    owedLabel: LABELS["done/owed"],
+    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: OTHER[`gate/${id}`], gateWhy: gates[id],
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
-      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
+      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? OTHER["reading/checks"] : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
       total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
       remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
@@ -655,9 +661,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       openPrs: prs.filter(isHere).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
       elsewhere: { prs: prs.filter((p) => p.ticket && !isHere(p)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
-    openPullRequests,
+    openPullRequests, ...(f.handedIn ? { handIn: true as const } : {}),
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
+    prChecks: f.prChecks ?? null,
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,

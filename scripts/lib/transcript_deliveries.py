@@ -230,7 +230,7 @@ def chief_names(doc_text):
 
 RELAY_SENTENCE = re.compile(r"SUCCESSION relay from ([A-Za-z0-9][A-Za-z0-9._-]*): your chief is now ([A-Za-z0-9][A-Za-z0-9._-]*)\.")
 FRESH_TOKEN = re.compile(r"Your fresh token `([^`\s]+)`")
-BRIEF_TOKEN = re.compile(r"(?:\*\*RETASK:\*\* [Yy]our nonce is|[Yy]our RETASK (?:token|nonce) is)(?: |\n(?:> ?)?)`([^`\s]+)`")
+BRIEF_TOKEN = re.compile(r"(?:\*\*RETASK:\*\* [Yy]our nonce is|[Yy]our RETASK (?:token|nonce) is)(?: |[ \t]*\n[ \t]*(?:>[ \t]*)?)`([^`\s]+)`")
 
 
 def is_boundary(row):

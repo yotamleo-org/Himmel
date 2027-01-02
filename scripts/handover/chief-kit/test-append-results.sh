@@ -184,6 +184,22 @@ SH
     check "10: a secret-shaped bullet is refused rc 7" "$rc" 7
     contains "10: the refusal carries the reword hint" "$err" "reword the bullet"
     case "$err" in *"$key"*) echo "FAIL - 10: the refusal echoes the secret"; fails=$((fails+1)) ;; *) echo "ok - 10: the refusal never echoes the secret" ;; esac
+    nonce10="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
+    [[ $nonce10 =~ ^R-[0-9a-f]{32}$ ]] || { echo "SETUP ERROR: the made-up RETASK value has the wrong shape"; exit 1; }
+    cp "$d10" "$tmp/d10.nonce"
+    for shape in 'your RETASK @ is:' 'Last @:' 'accepted by @ chain,'; do
+        rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING ${shape/@/token} \`$nonce10\`" 2>&1 >/dev/null)" || rc=$?
+        check "10: '${shape/@/token}' before a RETASK value is refused rc 7" "$rc" 7
+        contains "10: '${shape/@/token}': the refusal names the wording to use" "$err" 'write "nonce", not "token"'
+        contains "10: '${shape/@/token}': the refusal names file and line" "$err" "$d10 line $(($(wc -l < "$d10") + 1)) "
+        case "$err" in *"$nonce10"*) check "10: '${shape/@/token}': the refusal never echoes the value" echoed hidden ;; esac
+        rc=0; bash "$SCRIPT" "$tmp/d10.nonce" "FINDING ${shape/@/nonce} \`$nonce10\`" >/dev/null 2>&1 || rc=$?
+        check "10: '${shape/@/nonce}' appends" "$rc" 0
+    done
+    printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n\n## State\n\n- a\n- b\n' > "$tmp/d10.state"
+    rc=0; err="$(bash "$SCRIPT" "$tmp/d10.state" "FINDING Last token: \`$nonce10\`" 2>&1 >/dev/null)" || rc=$?
+    check "10: refused with a section after Results rc 7" "$rc" 7
+    contains "10: the refusal names the line under Results, not the end of the file" "$err" "d10.state line 6 "
     cmp -s "$d10" "$tmp/d10.before" && echo "ok - 10: refused doc unchanged" || { echo "FAIL - 10: refused doc unchanged"; fails=$((fails+1)); }
 else
     echo "ok - 10: skipped (gitleaks not installed)"
@@ -192,8 +208,9 @@ mkdir -p "$tmp/badgl"
 printf '#!/bin/sh\nexit 3\n' > "$tmp/badgl/gitleaks"; chmod +x "$tmp/badgl/gitleaks"
 d10b="$tmp/d10b.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d10b"
-rc=0; PATH="$tmp/badgl:$PATH" bash "$SCRIPT" "$d10b" "READY unscanned" >/dev/null 2>&1 || rc=$?
+rc=0; err="$(PATH="$tmp/badgl:$PATH" bash "$SCRIPT" "$d10b" "READY unscanned" 2>&1 >/dev/null)" || rc=$?
 check "10: an unusable gitleaks still appends rc 0" "$rc" 0
+contains "10: an unusable gitleaks is said, not taken for clean" "$err" "WITHOUT a secret scan"
 cp "$d10b" "$tmp/d10b.before"
 rc=0; TMPDIR="$tmp/no-such-folder" bash "$SCRIPT" "$d10b" "READY no scan folder" >/dev/null 2>&1 || rc=$?
 check "10: no folder for the scan file refuses rc 13" "$rc" 13

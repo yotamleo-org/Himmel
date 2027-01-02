@@ -204,6 +204,9 @@ sed 's/RETASK nonce is `/RETASK nonce is\
 > `/' "$T/contract-new-only.md" >"$T/contract-wrapped.md"
 probe start "$T/contract-wrapped.md" >"$T/sp3w"
 check "a nonce wrapped onto the next quoted line gives the token" 'grep -q "RETASK nonce is$" "$T/contract-wrapped.md" && grep -qx "clause=$O token=t1" "$T/sp3w"'
+sed -e 's/RETASK nonce is$/RETASK nonce is  /' -e 's/^> `/>   `/' "$T/contract-wrapped.md" >"$T/contract-spaced.md"
+probe start "$T/contract-spaced.md" >"$T/sp3s"
+check "spaces around that line break change nothing" 'grep -q "RETASK nonce is  $" "$T/contract-spaced.md" && grep -q "^>   \`" "$T/contract-spaced.md" && grep -qx "clause=$O token=t1" "$T/sp3s"'
 mkbrief "$T/contract-cap.md" "$O" "$(cat "$T/t1")" Your
 probe start "$T/contract-cap.md" >"$T/sp4"
 check "a capital Your reads the same token" 'grep -qx "clause=$O token=t1" "$T/sp4"'
@@ -313,7 +316,7 @@ check "the header starts HIMMEL-RESTORE v1 n=1, is under 2,000 bytes, and the ho
 check "contract-1.md and pack-1.md exist, mode 600, and the header names both" '[ "$(mode_of "$RD/contract-1.md")" = 600 ] && [ "$(mode_of "$RD/pack-1.md")" = 600 ] && grep -qx "contract: $RD/contract-1.md" "$HDR" && grep -qx "pack: $RD/pack-1.md" "$HDR"'
 probe unfold "$RD/contract-1.md" 3 >"$T/r1.unfolded"
 check "the copy holds the whole contract after the three banner lines, folded so no line passes 1,500 characters" 'cmp -s "$T/r1.unfolded" "$T/c12.md" && [ "$(awk "{ if (length(\$0) > m) m = length(\$0) } END { print m }" "$RD/contract-1.md")" -le 1500 ]'
-check "the header and the banner give the launch chief, the brief's token and generation 1" 'grep -qF "your RETASK token is \`$(cat "$T/t1")\`; your chief is **\`$O\`** (generation 1)" "$HDR" && sed -n 1p "$RD/contract-1.md" | grep -qF "generation 1: your RETASK token is \`$(cat "$T/t1")\`; your chief is **\`$O\`**"'
+check "the header and the banner give the launch chief, the brief's token and generation 1" 'grep -qF "your RETASK nonce is \`$(cat "$T/t1")\`; your chief is **\`$O\`** (generation 1)" "$HDR" && sed -n 1p "$RD/contract-1.md" | grep -qF "generation 1: your RETASK nonce is \`$(cat "$T/t1")\`; your chief is **\`$O\`**"'
 check "the pack carries the deliveries before the hook" 'grep -q "^item L1 (operator)" "$RD/pack-1.md" && grep -q "^item L2 (cross-session)" "$RD/pack-1.md"'
 check "Y5: the header says to read on from the last line a stopped read returned" 'grep -qF "read on with offset set to the last line number it returned" "$HDR"'
 check "without the gate flag the header says read both whole now, and not that other calls are refused" 'grep -qF "Read both files whole now" "$HDR" && ! grep -qF "refused until" "$HDR"'
@@ -390,7 +393,7 @@ check "C8c: an unchecked launch name the doc's chain does not reach is marked un
 DOCF="$WDIR/PROJ-1-N1-fresh-2026-11-28.md"; mkworker "$DOCF" "$T/c12.md"
 build "$T/rf.jsonl" operator relay-fresh boundary summary
 restore "$DOCF" "$T/rf.jsonl" "$O"
-check "the --fresh relay fixture: the header and the banner show the successor and generation 2 with the fresh token" 'grep -qF "your RETASK token is \`$(cat "$T/t2")\`; your chief is **\`$N\`** (generation 2)" "$HDR" && sed -n 1p "$T/rd-$rn/contract-1.md" | grep -qF "generation 2: your RETASK token is \`$(cat "$T/t2")\`; your chief is **\`$N\`**"'
+check "the --fresh relay fixture: the header and the banner show the successor and generation 2 with the fresh token" 'grep -qF "your RETASK nonce is \`$(cat "$T/t2")\`; your chief is **\`$N\`** (generation 2)" "$HDR" && sed -n 1p "$T/rd-$rn/contract-1.md" | grep -qF "generation 2: your RETASK nonce is \`$(cat "$T/t2")\`; your chief is **\`$N\`**"'
 check "C3: the pack carries the relay with both tokens scrubbed, neither the header's" '! grep -qF "$(cat "$T/t1")" "$T/rd-$rn/pack-1.md" && ! grep -qF "$(cat "$T/t2")" "$T/rd-$rn/pack-1.md" && grep -qE "Your current token \[(nonce|redacted)\]" "$T/rd-$rn/pack-1.md"'
 
 echo "I6: a compaction never changes a tail, except that a refusal makes it BLOCKED (Y2)"

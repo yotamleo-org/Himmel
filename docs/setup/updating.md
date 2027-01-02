@@ -1,6 +1,7 @@
 # Updating, or undoing the install
 
 Only want to update? [Update](update.md) has the two steps; this page is the full reference.
+Want to remove himmel? [Take himmel out](uninstall.md) says how, and what stays.
 
 Audience: newcomer, after the first install.
 
@@ -610,7 +611,7 @@ The update refreshes four services itself, so there is no manual follow-up:
 - **fast program for the safety checks** (`--only fast_checks`). The checks before a shell command run
   as scripts, or much faster in one small program. The repository names the checksum of that program for
   each system; until the first of these checksums is published, this step does nothing. It runs in the
-  main folder of the repository only, not in a linked worktree. If the program in `~/.himmel/phase` is
+  main folder of the repository only, not in a linked worktree. `himmelctl install` does the same at its end. If the program in `~/.himmel/phase` is
   another one or missing, the updater downloads the
   named one from Himmel's releases on GitHub and places it only if its checksum fits. If that fails, or
   there is none for your system, the scripts go on answering: slower, never less strict. `--check` previews it.

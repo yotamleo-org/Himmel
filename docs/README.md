@@ -29,6 +29,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [setup/install.md](setup/install.md) — install himmel into an existing repo with `himmelctl`: scopes, install profiles, and the adaptation checklist.
 - [setup/migrating.md](setup/migrating.md) — converge an older himmel install (old `adopt.sh`, hand-wired, or a pre-`himmelctl` station) onto the current installer.
 - [setup/update.md](setup/update.md) — bring himmel up to date: the clone first, then the copies in each project.
+- [setup/uninstall.md](setup/uninstall.md) — remove himmel from your computer: the commands, what stays, and how to remove the rest.
 - [setup/updating.md](setup/updating.md) — update the harness (`/himmel-ops:himmel-update`) and upgrade luna vaults (`/luna-upgrade`); also points to the symmetric `scripts/uninstall.sh` teardown.
 - [setup/global-claude-md.md](setup/global-claude-md.md) — Claude Code global config (`~/.claude/`).
 - [setup/vms.md](setup/vms.md) — the machines himmel runs on (stations), the test VMs, and the registry that lists the VMs.
@@ -59,6 +60,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 ## How enforcement works (internals)
 
 - [what-holds-for-your-agent.md](what-holds-for-your-agent.md) — which checks hold in your own project with Claude, Codex, Gemini and Grok; its table is made by `scripts/docs/gen-checks-pages.mjs`.
+- [every-guardrail.md](every-guardrail.md) — one card per guardrail: what it does, an example, what to do when it stops you, and how to switch it; its table and cards are made by `scripts/docs/gen-checks-pages.mjs`.
 - [internals/enforcement.md](internals/enforcement.md) — every hook, the pre-commit/pre-push gates, the guardrail matrix, and Claude-invocation billing.
 - [internals/handover-system.md](internals/handover-system.md) — the full cross-session handover system + user-slug resolution.
 - [internals/jira-plugin.md](internals/jira-plugin.md) — the local Jira CLI ↔ Atlassian MCP op mapping.

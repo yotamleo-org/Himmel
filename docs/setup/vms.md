@@ -191,7 +191,7 @@ these fields.
 | Field | Value |
 | --- | --- |
 | `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
-| `org` | Workspace ID from `instabox usage --json` |
+| `org` | Workspace ID from `bash scripts/vm/boat/instabox-money.sh` |
 | `snapshot` | Optional; your own image: a clean Linux snapshot with the required tools and no private data |
 | `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
 | `atOnce` | Your maximum machine count |
@@ -230,6 +230,11 @@ refuses a start with a price. The upload check
 leaves Boat out (`--no-boat`) when Boat's plan has 60 hours or fewer left or they
 cannot be read; with InstaBox in the list the run then goes there.
 
+`bash scripts/vm/boat/instabox-money.sh` says in plain words what is left of the
+plan and of bought credit, and when the plan renews. Use it in place of InstaBox's raw
+usage answer: the field `autoTopUp` there says that top-up is available, not that it is
+on. The billing page decides.
+
 Sign in to the InstaBox CLI separately. The pool rents only while the plan's
 allowance or, with `maxCredit`, prepaid money is left and the spend cap is not near, with a small reserve kept back; a figure it cannot read refuses. Paid
 starts the service has not yet rated count as spent. It asks for no paid start:
@@ -260,8 +265,9 @@ directory and list must be yours, no link and not writable by others.
 Without that helper or either list, nothing goes to InstaBox.
 
 An unpublished head can go if the shared policy clears the change. From a
-clean worktree its committed tree is sent; an upload check's pack must also
-match the head and base. A published worktree head is fetched by the machine
+clean worktree only what its committed tree changes on top of the public main is sent,
+without the commits and their messages; the machine fetches the rest from GitHub and
+checks that it has the same tree. An upload check's pack must also match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
 that the runner flags as guard code stay off InstaBox. An unpublished change to

@@ -86,6 +86,7 @@ export default defineConfig({
             { label: 'What changes on your machine', slug: 'setup/footprint' },
             { label: 'Install profiles', slug: 'setup/profiles' },
             { label: 'Update', slug: 'setup/update' },
+            { label: 'Take himmel out', slug: 'setup/uninstall' },
             { label: 'Updating, or undoing the install', slug: 'setup/updating' },
             { label: 'Moving from an older install', slug: 'setup/migrating' },
             { label: 'Something is wrong', slug: 'troubleshooting' },
@@ -138,7 +139,7 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'What holds for your agent', slug: 'what-holds-for-your-agent' },
-            { label: 'Every guardrail and gate', slug: 'internals/enforcement' },
+            { label: 'Every guardrail', slug: 'every-guardrail' },
             { label: 'When a guardrail stops you', slug: 'internals/stuck-playbook' },
             { label: 'What data leaves your machine', slug: 'internals/egress-matrix' },
             { label: 'Running without a terminal', slug: 'internals/headless-modes' },
@@ -158,7 +159,7 @@ export default defineConfig({
             {
               label: 'Releases & licenses',
               items: [
-                { label: 'v1.1.2 notes', slug: 'release/v1.1.2-notes' },
+                { label: 'v1.1.3-pre.4 notes', slug: 'release/v1.1.3-pre.4-notes' },
                 { label: 'v1.0.0 notes', slug: 'release/v1.0.0-notes' },
                 { label: 'Versioning scheme', slug: 'release/versioning-scheme' },
               ],
