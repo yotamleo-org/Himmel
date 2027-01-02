@@ -597,7 +597,7 @@ label the reviewer gate has not released, with the hold reason, plus `#<pr>:manu
 a head labelled by hand. The tick calls scripts/lib/cr-first-release.sh once per unreleased head
 from the same `gh pr list` read as prs= (no second list); a head that passes is released right
 there. CI_GO_GATE should stay off (ci.yml starts every job with the push): absent when the CI_GO_GATE repository variable is off or unset, or nothing is held; crfirst=?
-when the sweep outran its bound (the rest of TICK_DEADLINE_SEC, never under TICK_CRFIRST_FLOOR_SEC,
+when a pull request could not be read or the sweep outran its bound (the rest of TICK_DEADLINE_SEC, never under TICK_CRFIRST_FLOOR_SEC,
 default 20 s). A hard reviewer outage also prints one `ACTION cr-first ...` line per outage. Himmel's own repo
 only. chief-wait.sh does not wake on it.
 
@@ -4779,7 +4779,7 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
         *) cf_out="" ;;
     esac
     cf_val="$(printf '%s\n' "$cf_out" | sed -n 's/^crfirst=//p' | head -n 1)"
-    case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
+    case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) crfirst_tail=" crfirst=?" ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
     crfirst_alerts="$(printf '%s\n' "$cf_out" | sed -n 's/^ALERT //p')"
 fi
 wakerstate_tail=""
