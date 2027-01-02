@@ -71,7 +71,7 @@ if [ "$MODE" = "corrupt" ]; then
     exit 0
 fi
 
-tmp="$(mktemp 2>/dev/null || printf '%s' "${NOTE}.stub.tmp")"
+tmp="$(mktemp "$NOTE.stub.XXXXXX" 2>/dev/null || printf '%s' "${NOTE}.stub.tmp")"
 
 # Rewrite ONLY the Summary body with a deterministic crystallized line. Leave the
 # frontmatter (incl. crystallized / crystallized_at) untouched — the script flips

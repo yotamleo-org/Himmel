@@ -2,6 +2,8 @@
 # boat-ledger.sh — account journal, derived state, start history, admission and the cost ledger (sourced).
 # The journal beside the account record is authoritative; files under BOAT_STATE are derived from it.
 # Callers set BOAT_STATE, BOAT_ACCOUNTS_DIR, BOAT_ACCOUNT and BOAT_NOW.
+# shellcheck source=../../../lib/flock.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../lib" && pwd)/flock.sh" || return 2
 
 boat_account_record() { printf '%s/%s.json' "$BOAT_ACCOUNTS_DIR" "$BOAT_ACCOUNT"; }
 boat_journal() { printf '%s/%s.journal.jsonl' "$BOAT_ACCOUNTS_DIR" "$BOAT_ACCOUNT"; }
@@ -9,9 +11,9 @@ boat_journal() { printf '%s/%s.journal.jsonl' "$BOAT_ACCOUNTS_DIR" "$BOAT_ACCOUN
 boat_lock() {
     mkdir -p "$(dirname "$BOAT_STATE")" || return 2
     exec 9>"$(dirname "$BOAT_STATE")/boat-account-$BOAT_ACCOUNT.lock" || return 2
-    flock -w 30 9 || return 2 # prim-ok: the lock spans the caller, not one command
+    himmel_flock -w 30 9 || return 2 # prim-ok: the lock spans the caller, not one command
 }
-boat_unlock() { flock -u 9; } # prim-ok: pairs with boat_lock
+boat_unlock() { himmel_flock -u 9; } # prim-ok: pairs with boat_lock
 boat_lock_wait() {
     local end=$((SECONDS + $1))
     until boat_lock; do
