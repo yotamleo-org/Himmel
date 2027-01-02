@@ -84,6 +84,7 @@ const ids = new Set(rows.map((r) => r.id));
 const bad = [];
 const seen = new Set();
 if (!(reg.ownJobs || []).length) bad.push('ownJobs: no rows');
+for (const r of reg.ownJobs || []) if (r.script) bad.push(r.id + ': an own job names its file as runs, not script');
 for (const r of rows) {
   if (seen.has(r.id)) bad.push(r.id + ': the id stands twice');
   seen.add(r.id);
@@ -117,7 +118,8 @@ refuses 'reads is empty' "row.reads = ' ';"
 refuses 'the id stands twice' "row.id = reg.cadences[0].id;"
 refuses 'nearest names no other row' "row.nearest = 'nothing-like-it';"
 refuses 'file not found' "row.runs = 'scripts/no-such-job.sh';"
-echo "ok: case c — an empty field, a doubled id, an unknown nearest and a missing file are each refused"
+refuses 'names its file as runs, not script' "row.script = row.runs;"
+echo "ok: case c — an empty field, a doubled id, an unknown nearest, a missing file and a file named as script are each refused"
 
 offered=$("$node_bin" -e "
 const { offeredCadenceRows } = require('$repo_root/scripts/himmelctl/bin.js');

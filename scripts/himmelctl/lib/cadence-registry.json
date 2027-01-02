@@ -319,7 +319,7 @@
       "runs": "scripts/handover/chief-kit/ci-cadence.sh",
       "startedBy": "cron",
       "every": "daily",
-      "reads": "scheduled GitHub workflows, result of daily-suites",
+      "reads": "list of test times, last green runs of main",
       "writes": "log, alert",
       "nearest": "state-feed",
       "endsWhen": "no end planned"
@@ -508,9 +508,9 @@
       "id": "snyk-scan",
       "runs": "scripts/security/snyk-scan-cadence.sh",
       "startedBy": "cron",
-      "every": "weekly or nightly",
+      "every": "weekly, or nightly when chosen",
       "reads": "code and packages",
-      "writes": "alert",
+      "writes": "report the security-audit reads, alert",
       "nearest": "security-audit",
       "endsWhen": "no end planned"
     },
@@ -535,6 +535,16 @@
       "every": "every minute",
       "reads": "waiting GitHub jobs",
       "writes": "rented test machines",
+      "nearest": "ci-runner",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "gcp-worker",
+      "runs": "scripts/station-ops/gcp-worker.sh",
+      "startedBy": "systemd on a rented machine, started by hand",
+      "every": "runs all the time; its guard every minute, its refresh every 30 minutes",
+      "reads": "proof jobs",
+      "writes": "proof results, switches the machine off when idle",
       "nearest": "ci-runner",
       "endsWhen": "no end planned"
     },
@@ -596,7 +606,7 @@
     {
       "id": "qmd-server",
       "runs": "marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh",
-      "startedBy": "systemd service",
+      "startedBy": "session start, or a systemd service",
       "every": "runs all the time",
       "reads": "search index",
       "writes": "answers to searches",
@@ -616,7 +626,7 @@
     {
       "id": "observability",
       "runs": "scripts/observability/install-stack.sh",
-      "startedBy": "systemd service",
+      "startedBy": "systemd service or launchd",
       "every": "runs all the time",
       "reads": "session and job logs",
       "writes": "metrics",
