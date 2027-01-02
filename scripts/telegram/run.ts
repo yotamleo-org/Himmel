@@ -186,7 +186,10 @@ function bridgeRootDenies(bRoot: string, own: string): string[] {
 /** What the people of one bot may not have read to them: the other bots' folders and, for a further bot, the key file of the first one. */
 function otherBots(bRoot: string): string[] {
   const channel = dirname(firstAccessPath());
-  if (!botName()) return [join(bRoot, "bots"), join(channel, "bots")].map(canonMaybe);
+  if (!botName()) {
+    mkdirSync(join(bRoot, "bots"), { recursive: true });
+    return [join(bRoot, "bots"), join(channel, "bots")].map(canonMaybe);
+  }
   const first = firstRoot(bRoot), bots = dirname(bRoot);
   return [...readdirSync(first).map((n) => join(first, n)).filter((p) => p !== bots),
     ...readdirSync(bots).map((n) => join(bots, n)).filter((p) => p !== bRoot), channel, firstEnvPath()].filter((p) => existsSync(p)).map(canonPath);
