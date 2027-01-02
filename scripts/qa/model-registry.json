@@ -168,6 +168,36 @@
         {
           "cmd": [
             "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
             "scripts/lib/test-go-gate.sh"
           ]
         }
@@ -213,14 +243,6 @@
             "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
           },
           {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
-          },
-          {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           }
@@ -238,85 +260,6 @@
           "cmd": [
             "bash",
             "scripts/handover/chief-kit/test-append-results.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-send.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "retask-inbox-leak",
-      "spec": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.tla",
-      "config": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.cfg",
-      "sha256": [
-        {
-          "path": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.cfg",
-          "sha256": "5658d262bd2a1599aeaa7d5509b4b13835d5c333cc13885e17ffd52834ff6f88"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg",
-          "sha256": "b12caf086c8bcbcf87e6cc2a166a2213413826f54ea164e8363b476e6a546938"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "AttackerNeverExpands"
-      ],
-      "controls": [
-        {
-          "spec": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "config": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/relay-batch.sh",
-            "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
-          },
-          {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
-          },
-          {
-            "path": "scripts/handover/chief-kit/append-results.sh",
-            "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
-          },
-          {
-            "path": "scripts/handover/chief-kit/inbox-audit.sh",
-            "blob": "ccfe4fb647a4e6b37d5280a81b164b554e700fcc"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-audit.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-send.sh"
           ]
         }
       ]
@@ -361,14 +304,6 @@
             "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
           },
           {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
-          },
-          {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           }
@@ -380,12 +315,6 @@
           "cmd": [
             "bash",
             "scripts/handover/chief-kit/test-relay-batch.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-send.sh"
           ]
         }
       ]
@@ -428,14 +357,6 @@
           {
             "path": "scripts/handover/chief-kit/relay-batch.sh",
             "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
-          },
-          {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
           },
           {
             "path": "scripts/handover/chief-kit/append-results.sh",
@@ -848,6 +769,36 @@
             "bash",
             "scripts/handover/chief-kit/test-next-dispatchable.sh"
           ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
+          ]
         }
       ]
     },
@@ -1240,6 +1191,10 @@
     {
       "spec": "model-check/protocol-retask-nonce-control-*.iejc2ife/inputs/*.tla",
       "reason": "control draft that holds, so it controls nothing"
+    },
+    {
+      "spec": "model-check/protocol-retask-nonce-leak-*/inputs/*.tla",
+      "reason": "the message file it modelled was removed"
     },
     {
       "spec": "model-check/protocol-retask-nonce-retire-*.jw8peisv/inputs/*.tla",

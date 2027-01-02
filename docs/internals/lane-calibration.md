@@ -57,8 +57,9 @@ only and prints the effective balance plus account-wide spend since launch
 `--since` delta can under-report spend; re-read it later. Tick's `or=` labels the limiting source;
 `or=skip` makes no OpenRouter read when no OpenRouter worker is live, and balance
 changes never wake the chief waiter. OpenRouter sessions share their own
-config namespace and can message peers there. Native chiefs use the
-handover document/file inbox bridge, not cross-namespace `SendMessage`.
+config namespace and can message peers there. No message from a native
+chief reaches them: the worker reports in its handover document, and a change
+needs a worker with a new brief.
 
 ### Plugin profiles: `lane-impl` is not the chief profile
 

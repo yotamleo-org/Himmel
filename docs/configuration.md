@@ -570,11 +570,15 @@ below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value st
 - `project`: `.himmel/project.conf` of the project you are in, for everybody who
   works on it. It wins over both, and only settings that belong to a project
   allow it.
+- `project-local`: `.himmel/project.conf.local` beside it, for you in this
+  project. It wins over the other three, takes the same settings and your Luna
+  vault path, and is never shared: the command tells git to leave it out, and a
+  copy that git tracks is not read.
 
-Without `--layer` the value goes where your own value stands now, else to
+Without `--layer` the value goes where it stands on this computer now, else to
 `computer`, and `config reset` clears it on this computer. The ticket system and the
 commit rules (`commit.*`) are the exception: in the folder of a project they are
-set and cleared for that project. `config list --json`
+set and cleared for that project, in the file everybody shares. `config list --json`
 names the places each setting allows, and marks with `operatorOnly` the ones an
 agent session cannot set. It cannot change the file of a project either: an
 install it starts leaves out the commit rules and names the command for you.
@@ -589,6 +593,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
 | `vm.places` | yes | `scripts/lib/vm-places.sh` | Where tests may run, in order; see [test places](setup/vm-mode.md#test-places). |
 | `vm.pool` | yes | `scripts/lib/vm-mode.sh` | Clone pool: source VM, baseline snapshot, clone name prefix and how many clones. |
+| `vm.rentedMac` | yes | `scripts/vm/boat/boat-pool.sh` | Rented Macs: your own image and the most minutes in 24 hours; see [a Mac when your own is busy](setup/vms.md#a-mac-when-your-own-is-busy). |
 | `vm.registry` | yes | `scripts/lib/vmsdk.py` | Extra test VMs, by name, with their OS and SSH port. |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |

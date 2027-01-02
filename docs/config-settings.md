@@ -211,6 +211,9 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `vm.pool.max` | Part of `vm.pool`. | a whole number | not set |
 | `vm.registry` | Extra test VMs, by name, with their OS and SSH port. | an object with `--json`, or one entry as `vm.registry.<name>` | not set |
 | `vm.places` | Where tests may run, in order: local-vm, ssh, google, boat or instabox. Not set keeps each program's own setting; an empty list rents nothing. | a list with `--json` | not set |
+| `vm.rentedMac` | Rented Macs at InstaBox: your own Mac image and the most minutes in 24 hours. Not set rents no Mac. | an object with `--json` | see its parts |
+| `vm.rentedMac.snapshot` | Part of `vm.rentedMac`. | text | not set |
+| `vm.rentedMac.minutesPerDay` | Part of `vm.rentedMac`. | a whole number | not set |
 | `vm.remote` | SSH target, port and key of the remote VM host. | an object with `--json` | see its parts |
 | `vm.remote.ssh` | Part of `vm.remote`. | text | not set |
 | `vm.remote.port` | Part of `vm.remote`. | a whole number | not set |
@@ -298,7 +301,7 @@ What the guards do for you is on [Every guardrail](every-guardrail.md).
 | `policy.guards.implementor-lane-steering` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.implementor_lane_steering` |
 | `policy.guards.rogue-codex-exec` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.rogue_codex_exec` |
 
-These take one value only, so there is nothing to change: `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-jira-compound-write`, `policy.guards.block-new-comment-edit`, `policy.guards.block-t3code-unwatch-open-pr`, `policy.guards.block-whole-disk-search`, `policy.guards.block-worker-askuserquestion`, `policy.guards.check-write-hold`, `policy.guards.guard-chief-foreground`, `policy.guards.guard-decision-number`, `policy.guards.guard-worker-context-handoff`, `policy.guards.guard-worker-milestone-message`, `policy.guards.orchestrator-inline-guard`, `policy.guards.read-clamp`, `policy.guards.redirect-webfetch-walled-hosts`, `policy.guards.steer-t3-tool-calls`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
+These take one value only, so there is nothing to change: `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-jira-compound-write`, `policy.guards.block-whole-disk-search`, `policy.guards.block-worker-askuserquestion`, `policy.guards.check-write-hold`, `policy.guards.guard-chief-foreground`, `policy.guards.guard-worker-context-handoff`, `policy.guards.orchestrator-inline-guard`, `policy.guards.read-clamp`, `policy.guards.redirect-webfetch-walled-hosts`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
 
 All other guards always enforce. `config list` counts them and does not list them.
 

@@ -1564,12 +1564,21 @@ def write_crawled(path: Path, text: str, fm_raw: str, body: str, section: str,
         return False
     return True
 
+def _still_pending(path: Path) -> bool:
+    try:
+        fm = parse_frontmatter(read_clip(path)[0])[0]
+    except (OSError, UnicodeError):
+        return False
+    return fm is not None and _value(fm, "x_media_pending").lower() == "true"
+
+
 def find_clips(vault: Path, include_evidence: bool, include_done: bool = False):
     """Discover selectable clips. --include-evidence and --include-done are
     ORTHOGONAL pool switches (each opens exactly one gated pool, neither implies
     the other): the default inbox scan excludes _synthesis / _rejected /
     _deferred / _done / _evidence; --include-evidence adds _evidence (never its
-    _rejected subfolder); --include-done adds the graduated _done pool. A full
+    _rejected subfolder); --include-done adds the graduated _done pool, of which
+    a clip that still waits for its media is always taken. A full
     historical backfill therefore passes BOTH flags."""
     root = vault / "Clippings"
     if not root.is_dir():
@@ -1579,7 +1588,7 @@ def find_clips(vault: Path, include_evidence: bool, include_done: bool = False):
         parts = p.parts
         if "_synthesis" in parts or p.name == "_deferred.md" or p.name.endswith(".transcript.md"):
             continue
-        if "_done" in parts and not include_done:
+        if "_done" in parts and not include_done and not _still_pending(p):
             continue
         if "_evidence" in parts:
             if not include_evidence:

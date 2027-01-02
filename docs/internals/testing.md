@@ -552,6 +552,13 @@ to match the language.
 - `# billed-daemon: <capIdentifier>` names the cap a long-running daemon
   uses to bound its calls.
 
+A call that only uses the signed-in Claude plan needs no header when it goes through
+`bash scripts/lib/plan-claude.sh [claude options] < prompt`. That starter removes
+every key from the environment, reads no settings file and refuses an option that
+could bring a key back. It does not decide how the user is signed in: an account
+that is billed by use stays billed by use. A direct `claude -p` keeps its header, because its text
+cannot show which key it will find.
+
 Run `bash scripts/ci/test-billed-optin.sh --lint` to check the headers.
 The lint looks for each declared option or cap in the code. Test the
 refusal path too, so a missing opt-in cannot trigger a billed call.
