@@ -1368,10 +1368,10 @@ scripts/cr/test-clear-review-marker-shellcheck.sh	17
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	336
 scripts/cr/test-impacted-suites-b.sh	295
-scripts/cr/test-pr-check-offbox.sh	340
-scripts/cr/test-pr-check-offbox-b.sh	321
-scripts/cr/test-pr-check-offbox-c.sh	385
-scripts/cr/test-pr-check-offbox-d.sh	451
+scripts/cr/test-pr-check-offbox.sh	60
+scripts/cr/test-pr-check-offbox-b.sh	160
+scripts/cr/test-pr-check-offbox-c.sh	150
+scripts/cr/test-pr-check-offbox-d.sh	110
 scripts/cr/test-prefilter-rerank.sh	53
 scripts/cr/test-review-round-grant.sh	14
 scripts/cr/test-review-round-growth.sh	30
@@ -1667,6 +1667,7 @@ scripts/himmel/test-memory-guardprompt.sh	0
 scripts/himmel/test-memory-ticket.sh	0
 scripts/himmel/test-phase-entry.sh	156
 scripts/himmel/test-phase-program.sh	3
+scripts/himmel/test-phase-watch.sh	5
 scripts/himmel/test-phase-twice.sh	1
 scripts/himmel/test-route-replay.sh	0
 scripts/himmel/test-runtime-install.sh	3
