@@ -197,8 +197,8 @@ export function resolveJudgeTier(provider, tier, registry) {
   return null;
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
-if (isMain) {
+const isMain = () => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (isMain()) {
   const [cmd, provider, tier, effort] = process.argv.slice(2);
   if (cmd === 'class' && provider && tier && effort) {
     const registry = loadLanesRegistry();
