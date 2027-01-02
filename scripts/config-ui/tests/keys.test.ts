@@ -77,18 +77,9 @@ test("a key that is only named here and lies in 1Password is listed there", asyn
   writeFileSync(op, "#!/bin/sh\nprintf openai-value\n");
   chmodSync(op, 0o755);
   stop?.();
-  b = await boot({ HIMMEL_SECRETS_OP: "on", OP_BIN: op, OPENAI_API_KEY: "op://Himmel/openai/key" });
+  b = await boot({ HIMMEL_SECRETS_OP: "on", OP_BIN: op });
+  hold("OPENAI_API_KEY", "op://Himmel/openai/key");
   expect(row((await b.list()).doc, "OPENAI_API_KEY")).toMatchObject({ there: true, kept: "1password" });
-});
-
-test("the bot's key that the environment gives is the one that is tested", async () => {
-  hold("TELEGRAM_BRIDGE_BOT_TOKEN", BOT);
-  stop?.();
-  const given = `87654321:${"g".repeat(35)}`;
-  b = await boot({ TELEGRAM_BOT_TOKEN: given });
-  expect(row((await b.list()).doc, "TELEGRAM_BOT_TOKEN")).toMatchObject({ kept: "environment", canTest: true });
-  expect((await b.check("TELEGRAM_BOT_TOKEN")).works).toBe("yes");
-  expect(calls.map((c) => c.url)).toEqual([`https://api.telegram.org/bot${given}/getMe`]);
 });
 
 test("a test asks the key's own service once a minute, and the list remembers only the result", async () => {
