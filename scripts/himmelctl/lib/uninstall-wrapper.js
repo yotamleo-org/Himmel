@@ -39,6 +39,7 @@ function askConfirmSafe(prompt, eofValue = 'n') {
 function deriveUninstallCommand(repoRoot, bashPath, args = {}) {
   const scriptsDir = path.join(repoRoot, 'scripts');
   const argv = [bashPath, path.join(scriptsDir, 'uninstall.sh'), args.dryRun ? '--dry-run' : '--yes'];
+  if (args.scope === 'project') argv.push('--project');
   if (args.purgeState) argv.push('--purge-state');
   if (args.purgeState && !args.yes && !args.dryRun) argv.push('--ask-search-tool');
   return { argv };
@@ -70,6 +71,10 @@ async function runUninstallWrapper(args, { bashPath, repoRoot, header, afterRun 
     }
   }
   const rc = runSpawn(cmd, { env: { ...process.env, HIMMEL_UNINSTALL_REAL_HOME: '1' } });
+  if (args.scope === 'project') {
+    afterRun(rc);
+    return rc;
+  }
   if (rc === 0) {
     launcherLib.removeHimmelctlLaunchers();
   } else {

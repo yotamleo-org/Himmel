@@ -435,7 +435,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `rogue_codex_exec` | the refusal of a raw `codex exec`, where the Codex shim (`scripts/codex/codex-exec-shim.sh`) is on the `PATH` |
 | `worktree_ceiling` | the worktree ceiling |
 
-All of them default to OFF. Five more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`, `rogue_claude_schedule`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
+All of them default to OFF. Four more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
 
 The switches never touch the security fences: patient-data egress, the peer-taint gate, secret reads, merge approval, and the Codex shim's refusal of flags that widen the sandbox, config, profile, hooks or workspace. A session without the shim has no such refusal.
 
@@ -911,7 +911,9 @@ the commit for which both answered `none`. That record passes the shipped `codex
 with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
 you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
 needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
-Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+Claude. `git config --local himmel.codeReview` decides for the rest: `cross-family-only` holds
+the merge until a model of another family than the writer has read the commit, `off` leaves the
+note out ([all values](guide/lead-and-worker.md#cross-family-code-review)). Then run `/pr-check`, merge on GitHub yourself, or start the session with
 `CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
 itself the `codex` row needs its own review.
 
