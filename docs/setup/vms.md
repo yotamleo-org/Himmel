@@ -8,7 +8,7 @@ To provision a fresh Ubuntu desktop VM, run `python scripts/machine-setup/ubuntu
 
 No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
 
-Never plan a sign-in on a test machine, of whatever service, and never ask anyone for one. A test there that needs a model uses an OpenRouter test key that stays outside the guest.
+Never plan a sign-in on a test machine, of whatever service, and never ask anyone for one. A Claude session there runs on OpenRouter with the test key `OPENROUTER_TEST_API_KEY` of your own computer: `launch-guest.sh` and `trigger` send the key on the input of the session, so the guest stores it in no file. Without the key they stop before they touch the guest, and a Claude login that is stored in the guest stops them too (`claude auth logout` there removes it).
 
 ## Stations
 
@@ -773,7 +773,7 @@ bash scripts/vm/vm-maintain.sh openrouter <vm> [--model ID] [--key-name NAME]
 
 `vmsdk` cannot scan a powered-off VM for host `.env` files, so the plain `run` uses the `vmsdk` verb `scan-down-snapshot <name>`: it scans the running guest, powers it off and then snapshots. A secret-bearing file stops the run with `FAILED secret-scan <files>` before power off and before any snapshot. `run <vm> --no-secret-scan` powers off and snapshots with no scan: use it only by hand, after checking the VM holds no host copy (the run itself copies nothing from the host), never as a standing command and never in a schedule.
 
-`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex), paging the operator once per CLI. On a test machine, do not run that command and do not ask the operator to. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
+`probe` reads the login files in the guest, makes no model call, is silent when no Claude login is stored and the codex login is live, reads the VM's current state only (it does not probe each saved snapshot), and otherwise prints the exact command that puts it right (`claude auth logout` for a stored Claude login), paging the operator once per CLI. For codex, "live" means not provably expired; a token revoked on the server side only shows on a real turn.
 
 `openrouter` moves the guest's codex off the ChatGPT device sign-in, which expires, onto an OpenRouter API key, which does not. It takes the vm-lock, boots the VM, writes a marked block into the guest's `~/.codex/config.toml` (`model_provider = "openrouter"`, the model, and a `[model_providers.openrouter]` table with `base_url = "https://openrouter.ai/api/v1"`, `wire_api = "responses"` and `requires_openai_auth = true`), then signs codex in with `codex login --with-api-key`. The key is resolved by name on the station (`OPENROUTER_API_KEY` by default, `--key-name` for another) and reaches the guest only on the ssh stdin, so it is on no command line and in no log. Do not use this command on a test machine: it stores the key in the guest, and the next `run` snapshots it. Your other config lines stay; a top-level `model` or `model_provider` gives way to the block, and a `[model_providers.openrouter]` table of your own stops the run with `FAILED openrouter-config`. The default model is `openai/gpt-6.2-sol`; `--model` picks another OpenRouter id. A re-run leaves the config byte-identical and replaces the stored key. The run ends with the probe and powers the VM off; the next `run` snapshots the result. `requires_openai_auth = true` is what makes codex send the stored key: without it codex sends no `Authorization` header. The probe reads codex as live when it is set to this provider and holds an API key, and an expired codex login names this command as the fix.
 
@@ -790,7 +790,7 @@ bash scripts/vm/vm-maintain-cadence.sh status
 bash scripts/vm/vm-maintain-cadence.sh disarm
 ```
 
-`run` takes the VMs one at a time (default `ubuntu_new`, or the comma list in `VM_MAINTAIN_VMS`). For each it runs `vm-maintain.sh run`, which scans for host secrets before power off and never takes `--no-secret-scan` here, then `vm-maintain.sh probe`, which prints the exact login command of each expired CLI and pages the operator once per CLI. A VM another worker holds past `VMCAD_LOCK_WAIT` seconds (default 1800) is skipped with a line and retried on the next pass. A failed step stops the pass with `CADENCE FAILED vm-maintain <vm> <step>` and one page; the station update does not run. After the VMs it runs `scripts/himmel-update.sh`, whose VM-proof gate still applies, and a package that needs `sudo` prints its command instead of running it. While any worker is live it does nothing and logs `DEFERRED station-update`; a held chief lock and a provably dead lock do not count, and a failed census counts as live. A failed update is `CADENCE FAILED station-update`.
+`run` takes the VMs one at a time (default `ubuntu_new`, or the comma list in `VM_MAINTAIN_VMS`). For each it runs `vm-maintain.sh run`, which scans for host secrets before power off and never takes `--no-secret-scan` here, then `vm-maintain.sh probe`, which prints the exact command for a stored Claude login or an expired codex login and pages the operator once per CLI. A VM another worker holds past `VMCAD_LOCK_WAIT` seconds (default 1800) is skipped with a line and retried on the next pass. A failed step stops the pass with `CADENCE FAILED vm-maintain <vm> <step>` and one page; the station update does not run. After the VMs it runs `scripts/himmel-update.sh`, whose VM-proof gate still applies, and a package that needs `sudo` prints its command instead of running it. While any worker is live it does nothing and logs `DEFERRED station-update`; a held chief lock and a provably dead lock do not count, and a failed census counts as live. A failed update is `CADENCE FAILED station-update`.
 
 `arm` installs one crontab entry (default Sunday 03:30) and a runner that carries `PATH` and the handover root; nothing runs until you schedule it. `status` shows whether it is scheduled and when it last ran; `disarm` removes only this entry. The last pass is in `~/.himmel/state/vm-maintain/cadence-last-run.log`.
 
@@ -953,8 +953,7 @@ limit. It needs three things:
 
 - The handover file exists on your machine.
 - The guest has `claude` on the PATH of a bash login shell (`bash -lc 'command -v claude'` finds
-  it). `trigger` starts it on the guest's own Claude login, never yours. Nobody plans that sign-in
-  on a test machine, so there `trigger` cannot run a session until it starts through OpenRouter.
+  it). `trigger` starts it on OpenRouter with the test key of your computer; nobody signs in.
   On a Mac guest the `~/.zprofile` PATH line does not reach bash. Add a line such as
   `export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"` to the guest's `~/.bash_profile`.
 - The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
