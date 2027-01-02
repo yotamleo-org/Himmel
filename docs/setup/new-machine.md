@@ -908,8 +908,8 @@ adopter should know about the answers:
   medical vault path, himmelctl adds it to the list of protected folders that §4d
   names and, when you confirm and the folder exists, creates a `.salus` file in it.
 - **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
-  The persistence question is asked only on Linux, where it installs a systemd `--user`
-  unit plus linger; elsewhere himmelctl prints a notice to enable persistence by hand.
+  The persistence question installs a systemd `--user` unit plus linger on Linux, and a
+  LaunchAgent on a Mac.
 - **Disarm cadence** is asked only when you declined a cadence; `yes` runs each declined
   unit's own `disarm`, `no` leaves it armed and the summary says so.
 
