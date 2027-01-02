@@ -44,6 +44,18 @@ summary() {
     [ "$FAIL" -gt 0 ] && exit 1 || exit 0
 }
 
+usage_says() {
+    local stub="$TMP_ROOT/usage-$1/usage-preflight.sh" f
+    mkdir -p "${stub%/*}"
+    printf '#!/bin/sh\necho %s\n' "$1" > "$stub"
+    chmod +x "$stub"
+    for f in "$2"/*.sh; do
+        sed "s#[^ ]*usage-preflight\\.sh#$stub#" "$f" > "$f.new"
+        cat "$f.new" > "$f"
+        rm -f "$f.new"
+    done
+}
+
 build_hook_sandbox() {
     local sb="$1" real_hooks real_lib
     real_hooks="$(cd "$SCRIPT_DIR/../hooks" && pwd)"
@@ -71,10 +83,7 @@ export HIMMEL_POLICY_FOLLOWS_HOME=1
 unset HIMMEL_JOBS_DIR HIMMEL_CLAUDE_TOKEN_FILE CADENCE_ALERT_STREAK_DIR
 export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
 export CADENCE_USAGE_SKIP_REFRESH=1
-export CADENCE_USAGE_CACHE="$TMP_ROOT/usage-cache.json" CADENCE_USAGE_MAX_AGE=86400 CLAUDE_ACCOUNT_CONFIG="$TMP_ROOT/account.json"
-printf '{"oauthAccount":{"accountUuid":"u-test"}}\n' > "$CLAUDE_ACCOUNT_CONFIG"
-printf '{"account":"%s","primaries_refreshed_at":%s,"five_hour":{"utilization":10},"seven_day":{"utilization":20}}\n' \
-    "$(. "$SCRIPT_DIR/../lib/usage-cache-identity.sh"; current_account_hash)" "$(date +%s)" > "$CADENCE_USAGE_CACHE"
+export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
 export CADENCE_USAGE_LEDGER="$TMP_ROOT/cadence-ledger.jsonl"
 export HIMMEL_ROUTE_LEDGER="$TMP_ROOT/route-ledger.jsonl" ROUTE_ASK_LOG="$TMP_ROOT/route-asks"
 
@@ -1038,6 +1047,7 @@ unset BASH_DEFAULT_TIMEOUT_MS CLAUDE_CODE_DISABLE_BACKGROUND_TASKS
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
     PIPELINE_BAT_DIR="$FIRE_DIR" PATH="$BIN_REC_POSIX:$PATH" \
     bash "$SCRIPT" arm --vault "$FIRE_VAULT" >/dev/null
+usage_says PROCEED "$FIRE_DIR"
 if ! grep -q "bin-rec" "$FIRE_DIR/pipeline-synthesize.sh"; then
     fail "runner must reference the claude STUB (refusing to execute real claude)" \
         "baked: $(grep -m1 'claude' "$FIRE_DIR/pipeline-synthesize.sh")"
@@ -1225,12 +1235,11 @@ sh "$FIRE_DIR/pipeline-harvest-bankskip.sh" || true
 assert_rc "two bank skips running alert once" 1 "$(count_lines "$CADENCE_ALERT_FILE")"
 assert_contains "the bank alert names its reason" "pipeline-harvest bank-skip-2-nights " "$(cat "$CADENCE_ALERT_FILE")"
 assert_rc "two bank skips running send once" 1 "$(count_lines "$ALERT_SENDS")"
-printf '#!/bin/sh\ncat "%s"\n' "$TMP_ROOT/bank-word" > "$TMP_ROOT/bank-word-stub.sh"
-chmod +x "$TMP_ROOT/bank-word-stub.sh"
-sed "s#[^ ]*usage-preflight\\.sh#$TMP_ROOT/bank-word-stub.sh#" "$FIRE_DIR/pipeline-harvest.sh" > "$FIRE_DIR/pipeline-harvest-unreadable.sh"
+mkdir -p "$TMP_ROOT/unreadable"
 for word in BANK-STALE BANK-UNKNOWN ''; do
-    echo "$word" > "$TMP_ROOT/bank-word"
-    rc=0; sh "$FIRE_DIR/pipeline-harvest-unreadable.sh" || rc=$?
+    cp "$FIRE_DIR/pipeline-harvest.sh" "$TMP_ROOT/unreadable/"
+    usage_says "$word" "$TMP_ROOT/unreadable"
+    rc=0; sh "$TMP_ROOT/unreadable/pipeline-harvest.sh" || rc=$?
     assert_rc "usage answer '$word': exits 0" 0 "$rc"
     assert_not_contains "usage answer '$word': the worker did not run" "claude-stub-ran" "$(cat "$FIRE_DIR/pipeline-harvest.log")"
     assert_contains "usage answer '$word': the log says why" "usage-unreadable]" "$(cat "$FIRE_DIR/pipeline-harvest.log")"
@@ -1446,6 +1455,7 @@ nt_arm() {
     env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$NT_DIR" \
         PIPELINE_TRIAGE_TOOLS_DIR="$NT_TOOLS" PATH="$BIN_REC_POSIX:$PATH" \
         bash "$SCRIPT" arm --force --vault "$NT_VAULT" "$@" >/dev/null 2>&1 || fail "nt_arm: arm $* failed"
+    usage_says PROCEED "$NT_DIR"
 }
 nt_count() { grep -cF -- "$2" "$1" || true; }
 nt_line() { { grep -nF -m1 -- "$2" "$1" || true; } | cut -d: -f1; }
@@ -1674,6 +1684,7 @@ assert_rc "TERM mid-step: no process of the run is left" 0 "$NT_LEFT"
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$TMP_ROOT/nt-rnr-nogit" \
     PIPELINE_TRIAGE_TOOLS_DIR="$NT_TOOLS" PATH="$BIN_REC_POSIX:$PATH" \
     bash "$SCRIPT" arm --force --vault "$FIRE_VAULT" >/dev/null 2>&1
+usage_says PROCEED "$TMP_ROOT/nt-rnr-nogit"
 : > "$NT_REC"; rc=0; sh "$TMP_ROOT/nt-rnr-nogit/pipeline-synthesize.sh" || rc=$?
 assert_contains "no git repo: the promotion runs without a lock" "promote lock=free" "$(cat "$NT_REC")"
 assert_rc "no git repo: exits 0" 0 "$rc"

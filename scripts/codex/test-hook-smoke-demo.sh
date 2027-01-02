@@ -157,13 +157,15 @@ EOF
 
 chmod +x "$BIN"/codex "$BIN"/claude
 
-jq -n --argjson now "$(date +%s)" \
-    '{five_hour:{utilization:5},seven_day:{utilization:5},primaries_refreshed_at:$now}' > "$TMP/bank.json"
+export HOME="$TMP/home"; mkdir -p "$HOME"
+printf '{"oauthAccount":{"accountUuid":"u-test"}}\n' > "$HOME/.claude.json"
+account="$(. "$SCRIPT_DIR/../lib/usage-cache-identity.sh"; current_account_hash)"
+jq -n --argjson now "$(date +%s)" --arg account "$account" \
+    '{account:$account,five_hour:{utilization:5},seven_day:{utilization:5},primaries_refreshed_at:$now}' > "$TMP/bank.json"
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_CACHE="$TMP/bank.json"
 export CADENCE_USAGE_LEDGER="$TMP/ledger.jsonl"
 export CADENCE_USAGE_MAX_AGE=99999999
-export HOME="$TMP/home"; mkdir -p "$HOME"
 export CODEX_HOME="$HOME/.codex"
 export TELEGRAM_BOT_TOKEN="leak-if-you-see-me"
 export JIRA_API_TOKEN="leak-if-you-see-me"

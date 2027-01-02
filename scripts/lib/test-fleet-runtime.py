@@ -776,6 +776,8 @@ class Runtime(unittest.TestCase):
             self.assertEqual(p.returncode, 10, p.stdout + p.stderr)
             self.assertIn('scheduled launch preflight refused: BANK-UNKNOWN', p.stderr)
             self.assertFalse(spawned.exists())
+            if doc == self.doc:
+                self.call('add', self.m, self.doc, '--lane', 'native', '--pending')
             p = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertTrue(spawned.exists())

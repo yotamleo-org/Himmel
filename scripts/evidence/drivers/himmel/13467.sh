@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an old or missing usage reading starts no Claude thread, no Codex thread, no worker and no plugin evaluation, and a clear yes starts each of them
 # verify: fix
-# mutate: scripts/t3/launch-preflight.sh::*) refuse B "BANK unreadable lane=native
+# mutate: scripts/t3/launch-preflight.sh::*) bank_unreadable "lane=native
 # not-shown: a real launch and the real usage of an account; the answers of the usage check are made up. The nightly and weekly jobs, the scheduled launch and the second try of an API call are covered by their own tests
 set -u
 
