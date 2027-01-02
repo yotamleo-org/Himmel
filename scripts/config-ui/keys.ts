@@ -72,7 +72,7 @@ const inBridge = (k: { name: string }) => IN_BRIDGE.includes(k.name);
 function results(file: string): Record<string, Tested> {
   let doc: Record<string, Tested>;
   try { doc = JSON.parse(readFileSync(file, "utf8")); } catch { return {}; }
-  const sound = (t?: Tested) => !!t && (Number.isInteger(t.found) || Object.hasOwn(SAYS, t.found)) && !Number.isNaN(Date.parse(t.tested));
+  const sound = (t?: Tested) => !!t && ((Number.isInteger(t.found) && Number(t.found) >= 100 && Number(t.found) <= 599) || Object.hasOwn(SAYS, t.found)) && !Number.isNaN(Date.parse(t.tested));
   return Object.fromEntries(KEYS.filter((k) => sound(doc?.[k.name])).map((k) => [k.name, { found: doc[k.name].found, tested: new Date(doc[k.name].tested).toISOString() }]));
 }
 function keep(file: string, name: string, result: Tested | null): void {
