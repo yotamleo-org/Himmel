@@ -99,6 +99,10 @@ has "the command neither" "CR_PROFILE: none (layer: project.conf)" "$(GIT_LITERA
 run set CR_PROFILE paid --layer project-local > /dev/null
 is "nor written" 2 "$?"
 git -C "$tmp/project" rm -q --cached .himmel/project.conf.local
+printf '!/.himmel/project.conf.local\n' > "$tmp/project/.gitignore"
+run set CR_PROFILE paid --layer project-local > /dev/null
+is "nor written while a rule of the project lets git share it" "1 0" "$? $(line CR_PROFILE=paid "$own")"
+rm "$tmp/project/.gitignore"
 run reset CR_PROFILE --layer project > /dev/null
 has "with the places it can have" "USER_SLUG can stand in: computer, local" "$out"
 run_in "$tmp/outside" set CR_PROFILE free --layer project > /dev/null
