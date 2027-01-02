@@ -69,10 +69,10 @@ Counted in himmel's own repository for 26 December 2026 to 1 January 2027: 1,566
 
 - Luna, the second brain: after a T3 Code session of a minute or more, with any agent, a note with the last summary, the changed files and the end of the conversation lands in a Markdown folder you name. [Luna](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/luna/README.md)
 - A reviewer of your own: an agent file or skill and any model. [How](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/lead-and-worker.md)
-- A quality gate for your project: an agent finds its lint and test commands, you accept them once in your own terminal, and then each change is checked with them and with a search for secrets on your computer. It reports green or red; it stops no push and no merge yet. [Quality gate](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/quality-gate.md)
+- Quality gate: lint, tests and secret scan per change; it only reports. [How](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/quality-gate.md)
 - CodeRabbit: if switched on, its open findings hold the merge.
-- Local pages: `himmelctl ui` shows settings, status and recorded token use. Two more, for running himmel itself, are `board.mjs` and `tracker.py`. [The pages](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/ui.md)
-- Control from a phone: coming soon, not there yet.
+- Local pages: `himmelctl ui` shows settings, status and recorded token use. [The pages](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/ui.md)
+- Control from a phone: coming soon.
 
 ## How it compares
 
