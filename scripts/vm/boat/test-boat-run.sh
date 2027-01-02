@@ -264,9 +264,10 @@ yes_record() {
     jq -cn --arg g "$2" --arg p "$3" --arg d "$4" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: $d, recorded_by: "operator",
         price_dollars: 7, plan_key: "plan_big", asked_at: "2026-12-01T00:00:00Z", quote_ref: "note", extra_starts: "fail", auto_topup: "off", wallet_dollars: 0}' >"$gr/gates/$1.json"
 }
+clock_now=1797768000
 gates() {
     : >"$gr/jq.calls"
-    env PATH="$gr/bin:$fixture_path" BOAT_STATE="$gr/state" BOAT_GATES_DIR="$gr/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
+    env PATH="$gr/bin:$fixture_path" BOAT_STATE="$gr/state" BOAT_GATES_DIR="$gr/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW="$clock_now" \
         bash -c '. "$0/boat-gates.sh" && "$@"' "$HERE/lib" "$@" >"$WORK/out" 2>"$WORK/err"
     rc=$?
 }
@@ -287,6 +288,9 @@ yes_record newer go-live paid100 2099-01-01T00:00:00Z; refused_record "a record 
 yes_record newer go-live paid100 2026-02-30T00:00:00Z; refused_record "a day that does not exist"
 yes_record newer go-live paid100 2026-12-18T24:00:00Z; refused_record "an hour that does not exist"
 yes_record newer go-live paid100 $'2026-12-18T10:00:00Z\n'; refused_record "a date with a second line"
+yes_record newer go-live paid100 $'later\n2026-12-18T10:00:00Z'; refused_record "a date in the second line"
+yes_record newer go-live paid100 2026-12-18T10:00:00Z
+clock_now='[]'; refused_record "a clock that is no number"; clock_now=1797768000
 yes_record newer go-live other 2026-12-18T10:00:00Z; refused_record "an unknown plan"
 : >"$gr/gates/newer.json"; refused_record "an empty file"
 echo '{"gate":"other"} {"gate":"other"}' >"$gr/gates/newer.json"; refused_record "a file with two records"

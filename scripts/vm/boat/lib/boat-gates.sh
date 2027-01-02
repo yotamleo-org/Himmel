@@ -11,7 +11,7 @@ BOAT_KEY_SHAPE_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey
 
 IFS= read -r -d '' BOAT_GATES_JQ <<'JQ' || :
 def epoch:
-    (capture("^(?<t>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})([.][0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-5][0-9])\\z") // error("bad date"))
+    (capture("\\A(?<t>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})([.][0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-5][0-9])\\z") // error("bad date"))
     | .z as $z | (.t + "Z") as $t | ($t | fromdate)
     | if todate != $t then error("no such moment") else . end
     | if $z == "Z" then . else (($z[1:3] | tonumber) * 3600 + ($z[4:6] | tonumber) * 60) as $ahead
@@ -28,7 +28,7 @@ def records($gate):
       elif (.decision == "yes" or .decision == "no") and (.date | type) == "string"
         and (.recorded_by == "operator" or (.recorded_by == "chief" and ((.quote_ref // "") | tostring) != "")) then .
       else error("bad record") end
-    | .epoch = (.date | epoch) | if .epoch > $now then error("a later date") else . end];
+    | .epoch = (.date | epoch) | if ($now | type) != "number" or .epoch > $now then error("a later date") else . end];
 def latest($gate; asked):
     (try {all: records($gate)} catch {refused: "malformed"})
     | if .refused then . else .all | map(select(asked)) | (map(.epoch) | max) as $last | map(select(.epoch == $last))
