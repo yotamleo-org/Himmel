@@ -1167,7 +1167,7 @@ run_tool "$VOL" --dry-run --limit 1 >"$tmp/oldest1.out" 2>"$tmp/oldest1.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest1.out" | tr '\n' ' ')"
 assert "a 1-clip run keeps the queue head, so one stuck old clip cannot hold every run" "e-newest " "$plans"
 
-cp -r "$TOOLS_DIR" "$tmp/zero-share"
+cp -R "$TOOLS_DIR" "$tmp/zero-share"
 sed 's/^OLDEST_SHARE = 0.5$/OLDEST_SHARE = 0/' "$TOOL" > "$tmp/zero-share/x-media-fetch.py"
 PYTHONUTF8=1 uv run --python 3.12 python "$tmp/zero-share/x-media-fetch.py" "$VOL" --dry-run --limit 2 >"$tmp/zero.out" 2>"$tmp/zero.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/zero.out" | tr '\n' ' ')"
