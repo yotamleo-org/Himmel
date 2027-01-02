@@ -298,6 +298,41 @@ assert_contains "success line reports the version bump" "0.43.0 -> 0.44.0" "$out
 new_version=$("$RTK_FIXTURE" --version 2>&1)
 assert_contains "fixture now reports the new version" "0.44.0" "$new_version"
 
+echo "[test-upgrade-rtk] a release waits 72 hours"
+cat > "$BIN_DIR/curl" <<EOF
+#!/usr/bin/env bash
+cat "$TMP_ROOT/release.json"
+EOF
+chmod +x "$BIN_DIR/curl"
+from_github() {
+  env -u RTK_LATEST_TAG -u RTK_LATEST_PUBLISHED_AT PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux \
+    RTK_INSTALL_DIR="$INSTALL_DIR" RTK_DOWNLOAD_CMD="bash '$FIX_DIR/install-ok.sh'" bash "$UPGRADE" 2>&1
+}
+untouched() {
+  if [ -e "$FIX_DIR/invoked-ok" ]; then fail "$1: the install step ran"; else pass "$1: the install step never ran"; fi
+  assert_contains "$1: the installed program is unchanged" "0.43.0" "$("$RTK_FIXTURE" --version 2>&1)"
+}
+reset_fixture
+jq -n '{tag_name: "v0.44.0", published_at: (now - 3600 | floor | todateiso8601)}' > "$TMP_ROOT/release.json"
+out=$(from_github); rc=$?
+assert_rc "one hour old -> rc 0" 0 "$rc"
+assert_contains "one hour old: the output names the release" "v0.44.0" "$out"
+assert_contains "one hour old: the output names the eligible time" \
+  "eligible at $(jq -r '(.published_at | fromdateiso8601) + 259200 | todateiso8601' "$TMP_ROOT/release.json")" "$out"
+untouched "one hour old"
+reset_fixture
+jq -n '{tag_name: "v0.44.0", published_at: (now - 73 * 3600 | floor | todateiso8601)}' > "$TMP_ROOT/release.json"
+out=$(from_github); rc=$?
+assert_rc "73 hours old -> rc 0" 0 "$rc"
+assert_contains "73 hours old: upgraded" "0.43.0 -> 0.44.0" "$out"
+reset_fixture
+echo '{"tag_name": "v0.44.0"}' > "$TMP_ROOT/release.json"
+out=$(from_github); rc=$?
+assert_rc "no release date -> rc 2" 2 "$rc"
+assert_contains "no release date: the reason is named" "no readable release date" "$out"
+untouched "no release date"
+rm -f "$BIN_DIR/curl"
+
 echo "[test-upgrade-rtk] dpkg-owned RTK_BIN_PATH still takes the deb+apt flow, unchanged"
 reset_fixture
 TARBALL_DIR="$TMP_ROOT/tarball-assets"
@@ -315,7 +350,8 @@ done
 case "$url" in
   */checksums.txt)
     sum="${DEB_SUM:-$(echo "fake deb payload" | sha256sum | awk '{print $1}')}"
-    printf '%s  rtk_amd64.deb\n' "$sum" > "$out" ;;
+    printf '%s  rtk_0.44.0-1_amd64.deb\n' "$sum" > "$out" ;;
+  */rtk_amd64.deb) exit 22 ;;
   *) echo "fake deb payload" > "$out" ;;
 esac
 EOF
@@ -341,10 +377,10 @@ out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RT
       RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 DEB_SUM= \
       bash "$UPGRADE" 2>&1); rc=$?
 assert_rc "dpkg-owned binary -> rc 0" 0 "$rc"
-if [ -e "$INSTALL_DIR/rtk_amd64.deb" ]; then
-  pass "dpkg branch downloaded rtk_amd64.deb (deb+apt flow taken)"
+if [ -e "$INSTALL_DIR/rtk_0.44.0-1_amd64.deb" ]; then
+  pass "dpkg branch downloaded the .deb of that version (deb+apt flow taken)"
 else
-  fail "dpkg branch did not download rtk_amd64.deb -- deb+apt flow was NOT taken" "$out"
+  fail "dpkg branch did not download the .deb of that version -- deb+apt flow was NOT taken" "$out"
 fi
 if [ -e "$TMP_ROOT/sudo-invoked" ]; then
   pass "dpkg branch invoked sudo apt (unchanged behavior)"
