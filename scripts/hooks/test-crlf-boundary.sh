@@ -301,9 +301,6 @@ check_verdict _decide_auto_approve auto-approve-safe-bash ALLOW \
     "$(printf 'echo hello\ncat README.md')" "allow across a benign two-line command"
 
 CADENCE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-if command -v cygpath >/dev/null 2>&1; then
-    CADENCE_ROOT="$(cygpath -m "$CADENCE_ROOT")"
-fi
 CADENCE_ENGINE="${CADENCE_ROOT}/marketplace/plugins/obsidian-triage/skills/vault-lint/vault_lint.py"
 # shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
 CADENCE_ENGINE_BS="$(printf '%s' "$CADENCE_ENGINE" | tr '/' '\\')"
@@ -509,7 +506,7 @@ CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 0 "ls" "allow a local li
 printf '\nCompleteness guard\n'
 
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
-LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" \
+LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" "$REPO/.codex/hook-chains.conf" \
     "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" "$REPO/marketplace/plugins/himmel-guard/hooks/hooks.json" \
     "$SCRIPT_DIR/antigravity-hook-adapter.sh" "$REPO/scripts/lib/wire-pretooluse-hooks.sh" \
     "$REPO/docs/setup/settings-template.json" "$REPO/scripts/luna/pipeline-cadence.sh")" \

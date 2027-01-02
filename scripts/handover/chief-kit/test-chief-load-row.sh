@@ -148,18 +148,17 @@ sidw=11754aaa-0000-4000-8000-000000000004; sid=$sidw
     printf '{"type":"custom-title","customTitle":"S-W","sessionId":"%s"}\n' "$sid"
     asst 00:00:00 w1 Bash '{"command":"bash /k/chief-wait.sh"}'
     asst 00:00:50 w2 Bash '{"command":"cat /tmp/x/tasks/b1.output"}' q1
-    res 00:01:00 q1 $'WAKE worker-ready lab pr=7 head=abc'
+    res 00:01:00 q1 "WAKE ready 7 $sha ready-check=PASS ci=GREEN"
     asst 00:01:50 w3 Bash '{"command":"cat /tmp/x/tasks/b2.output"}' q2
     res 00:02:00 q2 "WAKE ready 8 $sha ready-check=PASS ci=GREEN"
     asst 00:03:00 w4 SendMessage "{\"to\":\"w\",\"message\":\"EL GO PR 7 at $sha (token x)\"}"
     asst 00:03:00 w5 Bash "{\"command\":\"bash /k/go.sh --contract yes 8 $sha\"}"
-    asst 00:03:10 w6 Bash '{"command":"bash /k/auto-go.sh 9 1111111"}'
     asst 00:04:50 w7 Bash '{"command":"grep -n absorbed /tmp/x/tasks/b3.output"}' q3
     res 00:05:00 q3 $'11:absorbed since last wake: wraps=1 (N11272) merged=1 (#8)'
 } > "$N/projects/p/$sidw.jsonl"
 NW="$tmp/bucket-w"; mkdir -p "$NW"
 nw $sidw --bucket "$NW" --shift S-W --next-shift S-X --workers-end 1 --rulings 0 --spans-unknown 0
-check "READY from WAKE worker-ready pr=7 and WAKE ready 8 lines, GO from a 'EL GO PR 7 at' send and a go.sh call (auto-go.sh is not one), merge from a merged=1 (#8) line; each WAKE kind counted" "$(jq -c '[.ready_to_go_min, .go_to_merge_min, .wakes_by_kind]' "$NW/chief-load.jsonl")" '[1.5,2,{"worker-ready":1,"ready":1}]'
+check "READY from the WAKE ready 7 and WAKE ready 8 lines, GO from a 'EL GO PR 7 at' send and a go.sh call, merge from a merged=1 (#8) line; each WAKE kind counted" "$(jq -c '[.ready_to_go_min, .go_to_merge_min, .wakes_by_kind]' "$NW/chief-load.jsonl")" '[1.5,2,{"ready":2}]'
 
 sidd=11754aaa-0000-4000-8000-000000000005; sid=$sidd
 {
@@ -176,12 +175,12 @@ sidd=11754aaa-0000-4000-8000-000000000005; sid=$sidd
     res 00:01:57 c3 "WAKE tick changed=a"
     asst 00:01:58 d5 Bash '{"command":"cat /tmp/build.output"}' c4
     res 00:01:59 c4 "WAKE tick changed=z"
-    asst 00:02:00 d6 Bash "{\"command\":\"bash /k/auto-go.sh 9 1111111 && bash /k/go.sh 8 $sha\"}"
+    asst 00:02:00 d6 Bash "{\"command\":\"bash /k/other-go.sh 9 1111111 && bash /k/go.sh 8 $sha\"}"
 } > "$N/projects/p/$sidd.jsonl"
 ND="$tmp/bucket-d"; mkdir -p "$ND"
 nw $sidd --bucket "$ND" --shift S-D1 --next-shift S-D2 --workers-end 1 --rulings 0 --spans-unknown 0
 check "a WAKE line counts once per waiter output file (two files, one text: two; a reread after another turn: not again; a .output outside tasks/ is no waiter output)" "$(jq -c '.wakes_by_kind' "$ND/chief-load.jsonl")" '{"tick":2}'
-check "a go.sh call chained after auto-go.sh is the GO of its own PR" "$(jq -r '.ready_to_go_min' "$ND/chief-load.jsonl")" "1.5"
+check "a go.sh call chained after a script whose name ends in go.sh is the GO of its own PR" "$(jq -r '.ready_to_go_min' "$ND/chief-load.jsonl")" "1.5"
 check "the fixture puts a FIFO named like a transcript under projects" "$(mkfifo "$N/projects/p/fifo.jsonl" && echo made)" "made"
 to="$(command -v timeout || command -v gtimeout || true)"
 if [ -z "$to" ]; then

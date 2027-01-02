@@ -87,8 +87,8 @@ write and read the old records until they are removed.
   ticket travels from filing to merge. That is the chief, how versions are
   kept, how work is split, and the workers. Core is not "everything
   important". The files are listed in `scripts/ci/core-paths.txt`: the dispatch
-  and launch gates (`gen-briefs`, `next-dispatchable`, `brief-lint`), merge and GO (`merge-on-green.sh`, `go`, `auto-go`,
-  `ready-check`, `verdict-go`, the `pr-check-*` and `review-round` scripts), the
+  and launch gates (`gen-briefs`, `next-dispatchable`, `brief-lint`), merge and GO (`merge-on-green.sh`, `go`,
+  `ready-check`, the `pr-check-*` and `review-round` scripts), the
   release engine under `scripts/jira/src/release/` with `core-paths.txt` itself,
   the bus plugin and the handover libraries (`handover-path`, `flags`), the hook
   library and `.claude/settings.json`, `queue-lock.sh`, and minerva (its skill,
@@ -251,9 +251,8 @@ write and read the old records until they are removed.
     line for a key is named `release signer-check unread` or `release spec-check
     unread` in the Waiting on you header, and its rows stay where they were.
   - **What a mark does not stop.** A worker already launched on your
-    signature, and that worker's merge. `spec-check` is read at dispatch only
-    (`gen-briefs.py`, `next-dispatchable.sh`), never at launch or merge, so
-    halt such a worker yourself when the operator asks.
+    signature, and that worker's merge. No tool reads `spec-check` at dispatch,
+    launch or merge, so halt such a worker yourself when the operator asks.
   - **Standing rule 18, whole.** The chief signs specs after the critic
     rounds; send the operator only a spend grant, a ToS or account change,
     public policy, a reversal of his own ruling, a change to a `CLAUDE.md`
@@ -490,6 +489,6 @@ inputs to `live-state.sh --nonce`, never sourced from the manifest.
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
 `chief-kit/worker-event.sh --doc <chief doc> --fleet <manifest> <message-file>`
 routes it to `chief-kit/wrap-merged.sh` and prints `HANDLED` or `ESCALATE
-<reason>`; a judge verdict is one `chief-kit/verdict-go.sh` call. Chiefs that
+<reason>`. Chiefs that
 ran the hand sequences spent most of their input tokens on them
 (measured by `scripts/eval/chief-load-inventory.py`).

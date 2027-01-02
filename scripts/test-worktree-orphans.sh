@@ -222,7 +222,8 @@ WT_OPEN=$(mk_wt openpr open/live 1) || exit 1
 WT_LOCKED=$(mk_wt locked fix/locked 1) || exit 1
 git -C "$REPO" worktree lock "$WT_LOCKED" >/dev/null 2>&1
 WT_RESUME=$(mk_wt resumed fix/resumed 1) || exit 1
-printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
+ln -s "$TMP_ROOT" "$TMP_ROOT/link" || exit 1
+printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$TMP_ROOT/link${WT_RESUME#"$TMP_ROOT"}" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
 WT_OLDRESUME=$(mk_wt oldresume fix/old-resume 1) || exit 1
 printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md"
 age_ts() { date -d "$1" +%Y%m%d%H%M 2>/dev/null || date -v"$2" +%Y%m%d%H%M; } # gnu-ok: BSD date -v is the fallback
@@ -1019,6 +1020,79 @@ for shape in detached parked superseded; do
     expect "15: $shape: a file written during the last owner read stays" "$out" is_file "$WT_W/.env"
     expect "15: $shape: and the change is said" "$out" grepq "$out" -F "changed during prune"
 done
+GONE_DIR="$TMP_ROOT/gone-bin"
+mkdir -p "$GONE_DIR"
+cat > "$GONE_DIR/git" <<'SHIM'
+#!/usr/bin/env bash
+case "$LATE_KIND: $* " in
+    half:*" worktree remove "*)
+        for last; do :; done
+        rm -f "$last/.git"
+        exit 1 ;;
+esac
+case " $* " in
+    *" worktree move "*|*" worktree remove "*)
+        if [ ! -e "$LATE_DONE" ]; then
+            : > "$LATE_DONE"
+            case "$LATE_KIND" in
+                ignored) echo late > "$LATE_WT/.env" ;;
+                new) echo late > "$LATE_WT/late.txt" ;;
+                thread) python3 -I - "$LATE_DB" "$LATE_WT" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-gone',NULL,NULL,?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+                    ;;
+                again)
+                    echo late > "$LATE_WT/.env"
+                    "$REAL_GIT" "$@"; rc=$?
+                    mkdir -p "$LATE_WT" && echo second > "$LATE_WT/second.txt"
+                    exit "$rc" ;;
+            esac
+        fi ;;
+esac
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$GONE_DIR/git"
+for kind in none ignored new thread again half; do
+    for shape in merged strays detached parked superseded; do
+        tag="$kind-$shape"
+        RG=$(mk_fix_repo "repoG$tag") || exit 1
+        case "$shape" in
+            merged|strays) WT_G=$(mkw "$RG" g feat/g 1) || exit 1 ;;
+            detached) WT_G=$(mkw_detached "$RG" g) || exit 1 ;;
+            parked) WT_G=$(mkw "$RG" g fix/g 1) || exit 1; push_to "$RG" fix/g ;;
+            superseded) WT_G=$(mkw "$RG" g fix/g 0) || exit 1 ;;
+        esac
+        [ "$shape" != strays ] || echo "{}" > "$WT_G/package-lock.json"
+        t3_table "$TMP_ROOT/t3gone-$tag" || exit 1
+        out=$(T3_USERDATA="$TMP_ROOT/t3gone-$tag" LATE_KIND="$kind" LATE_WT="$WT_G" LATE_DB="$TMP_ROOT/t3gone-$tag/statev2.sqlite" LATE_DONE="$TMP_ROOT/late-$tag" REAL_GIT="$(command -v git)" CLEAN_SUPERSEDED_MIN_AGE_SECS=0 RACE_PATH="$GONE_DIR" RUN_REPO="$RG" run_wt prune)
+        expect "13594: $tag: the removal was reached" "$out" test -e "$TMP_ROOT/late-$tag"
+        aside=$(find "$RG/.claude/worktrees" -maxdepth 1 -name 'g.removing-*')
+        case "$kind" in
+            none) expect "13594: $tag: a finished tree goes" "$out" is_gone "$WT_G" ;;
+            ignored) expect "13594: $tag: the late file stays" "$out" is_file "$WT_G/.env" ;;
+            new) expect "13594: $tag: the late file stays" "$out" is_file "$WT_G/late.txt" ;;
+            thread)
+                expect "13594: $tag: the tree stays" "$out" is_dir "$WT_G"
+                expect "13594: $tag: the thread is named" "$out" grepq "$out" -F "t-gone" ;;
+            again)
+                expect "13594: $tag: the late file stays beside the new folder" "$out" is_file "$aside/.env"
+                expect "13594: $tag: the new folder stays" "$out" is_file "$WT_G/second.txt"
+                expect "13594: $tag: the place is named" "$out" grepq "$out" -F "now stands at $aside" ;;
+            half)
+                expect "13594: $tag: what is left stands at its old place" "$out" is_dir "$WT_G"
+                expect "13594: $tag: it is reported GUTTED" "$out" grepq "$out" -F "GUTTED"
+                expect "13594: $tag: it is counted failed" "$out" grepq "$out" -F "0 skipped, 1 failed" ;;
+        esac
+        if [ "$kind" != again ]; then expect "13594: $tag: no half-moved folder is left" "$out" test -z "$aside"; fi
+        case "$kind" in
+            none|again|half) ;;
+            *) expect "13594: $tag: git still works in the kept tree" "$out" git -C "$WT_G" status --porcelain ;;
+        esac
+    done
+done
 t3_table "$TMP_ROOT/t3codex" || exit 1
 RX=$(mk_fix_repo repoX) || exit 1
 printf '.codex/\n' >> "$RX/.git/info/exclude"
@@ -1170,6 +1244,7 @@ case "${S3_MODE:-}:$*" in
             echo "rc=$?" >> "$S3_OUT"
         fi ;;
     probe:*" worktree remove "*)
+        last="${last%.removing-*}"
         lock="$S3_REPO/.git/himmel-worktree-prune.d/$(basename "$last")-$(printf '%s' "$last" | cksum | tr ' ' '-').lock"
         state=free
         if [ -e "$lock" ] && ! "$REAL_FLOCK" -n "$lock" true; then state=held; fi

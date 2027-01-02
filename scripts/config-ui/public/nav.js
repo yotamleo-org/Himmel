@@ -19,13 +19,14 @@ export const PAGES = [
   { id: "toolhealth", label: "Tool health", group: "maintainer", area: "telemetry" },
   { id: "cost", label: "Cost", group: "maintainer", area: "telemetry" },
   { id: "health", label: "Health", group: "system", area: "telemetry" },
+  { id: "checks", label: "Checks", group: "system", area: "telemetry" },
   { id: "judges", label: "Judges", group: "system", area: "telemetry" },
   { id: "agentsetup", label: "Agent setup", group: "system", area: "configuration" },
 ];
 const areaOf = (id) => PAGES.find((p) => p.id === id)?.area ?? "telemetry";
 const WORST_FIRST = ["fail", "warn", "off", "ok"];
 const LAYERED = ["chief", "maintainer"];
-const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "cost", "soaks", "judges"];
+const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "cost", "soaks", "checks", "judges"];
 
 export const TILES = ["secrets", "review", "tracker", "scope", "remote"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, board: { id: "status", q: "view=breakdown" }, roadmap: { id: "status", q: "view=breakdown" }, kanban: { id: "status", q: "view=breakdown" }, workflow: { id: "status", q: "view=workflow" }, shift: { id: "status", q: "view=live" }, report: { id: "status", q: "view=now" } };
@@ -107,7 +108,7 @@ export function barTools({ open, asks, panel = null, here = "console", token }) 
   const n = (count) => (count == null ? "" : ` <b>${count === "?" ? "?" : Number(count)}</b>`);
   const button = (id, inner) => `<button type="button" class="w21-btn" id="${id}" aria-expanded="${panel === id}" aria-controls="w21-pop">${inner}</button>`;
   return button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open || null)}`)
-    + `<a class="w21-btn w21-ask" id="w21-needs" href="${pageHref({ here, token, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
+    + `<a class="w21-btn${asks ? " w21-ask" : ""}" id="w21-needs" href="${pageHref({ here, token, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
     + button("w21-view", "View settings");
 }
 

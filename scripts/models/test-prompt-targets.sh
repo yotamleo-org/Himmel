@@ -56,7 +56,7 @@ out="$(jq -r "$JQ"'
 report "rule 1" "$out"
 while IFS= read -r f; do
   if [ -n "$f" ] && [ -f "$TREE/$f" ]; then ok; else bad "rule 1: $f is gone"; fi
-done <<< "$(jq -r '.surfaces[]? | .file, (.copies // [])[]' "$RECORD" 2>/dev/null)"
+done <<< "$(jq -r '(.surfaces[]? | .file, (.copies // [])[]), .untuned[]?' "$RECORD" 2>/dev/null)"
 [ "$fail" -eq 0 ] || finish
 
 scanned=""
@@ -160,7 +160,7 @@ scripts/models/wording-sites.json
 scripts/models/supported-models.json
 scripts/lib/prompt-target.sh"
 
-fresh() { rm -rf "$tmp/root" && cp -R "$base" "$tmp/root"; }
+fresh() { rm -rf "${tmp:?}/root" && cp -R "$base" "$tmp/root"; }
 edit() {
   if ! jq "$2" "$tmp/root/$1" > "$tmp/edit.json" || ! mv "$tmp/edit.json" "$tmp/root/$1"; then bad "the fixture edit of $1 failed"; fi
 }

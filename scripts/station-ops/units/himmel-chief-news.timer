@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel news for the chief, a minute after the last round ended
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=himmel-chief-news.service
+
+[Install]
+WantedBy=timers.target

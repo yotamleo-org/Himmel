@@ -66,6 +66,13 @@ flat="$(printf '%s' "$field" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //;
 
 fail() { echo "brief-lint: $doc: $1" >&2; exit 1; }
 
+scanned="$(bash "$(dirname "$0")/bucket-gitleaks.sh" --lines "$doc")"
+case $? in
+    0) ;;
+    1) fail "$scanned: the vault save refuses this brief; write \"nonce\", not \"token\", in front of a RETASK value, and drop any secret-like value" ;;
+    *) echo "brief-lint: $doc: NOT scanned for secrets (${scanned:-the scan did not start}); the vault save may refuse it" >&2 ;;
+esac
+
 resolve_cli() {
     local cli common
     cli="${BRIEF_LINT_JIRA_CLI:-}"
@@ -115,7 +122,7 @@ bucket_rule() {
 import os, re, subprocess, sys
 
 sys.path.insert(0, sys.argv[4])
-from mirror_heal import brief_keys, mirror_root
+from mirror_heal import brief_keys, mirror_holds, mirror_root
 
 doc, cli, ran = sys.argv[1], sys.argv[2], sys.argv[3] == '1'
 keys = brief_keys(doc, sys.argv[5])
@@ -169,6 +176,9 @@ for k in keys:
     verdict, rest = t[0], ' '.join(t[2:])
     if verdict == 'IN':
         continue
+    if verdict == 'NONE' and os.path.isdir(mirror_root(k)) and not mirror_holds(k):
+        refusals.append('%s is not in the Jira mirror; check the ticket key, refresh the mirror (jira mirror), then re-run' % k)
+        continue
     if verdict in ('NONE', 'APPROVED') or (verdict == 'DONE' and ran):
         print(('brief-lint: %s bypass=%s %s' % (k, REASON[verdict], rest)).rstrip(), file=sys.stderr)
     elif verdict == 'DONE':
@@ -203,12 +213,12 @@ mirror_rule() {
     [ "$skip_bucket" -eq 1 ] || return 0
     [ -n "$key_re" ] || key_re="$(title_key_re)"
     missing="$(python3 -I - "$doc" "$(cd "$(dirname "$0")" && pwd)" "$key_re" <<'PY'
-import os, sys
+import sys
 
 sys.path.insert(0, sys.argv[2])
-from mirror_heal import brief_keys, mirror_root
+from mirror_heal import brief_keys, mirror_holds
 
-print(' '.join(k for k in brief_keys(sys.argv[1], sys.argv[3]) if not os.path.isfile(os.path.join(mirror_root(k), k + '.md'))))
+print(' '.join(k for k in brief_keys(sys.argv[1], sys.argv[3]) if not mirror_holds(k)))
 PY
 )" || missing="the ticket of this brief"
     if [ -n "$missing" ]; then

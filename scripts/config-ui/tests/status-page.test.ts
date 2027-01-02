@@ -108,6 +108,33 @@ test("the ticket page says what is missing: no session, no title, no merged pull
   expect(draw({ t: "PROJ-4" }).el.textContent).toContain("PROJ-999 · not found, so it holds nothing");
 });
 
+test("a ticket shows who moved it from stage to stage, the newest first, and says when that could not be read", () => {
+  const moves = [{ at: "2026-01-10T09:00:00.000+00:00", who: "Robin", from: "To Do", to: "In Progress" }, { at: "2026-01-11T09:00:00.000+00:00", who: "Kim", from: "In Progress", to: "In Review" }];
+  const shown = (extra: object, t = "PROJ-1") => draw({ t }, { ...model, ...extra }).el.find((e) => e.dataset.list === "moves").map((e) => e.find((x) => x.className === "w21-ev").map((x) => x.children.map((c) => (typeof c === "string" ? c : c.textContent)).slice(1)).concat([[e.textContent]]));
+  expect(shown({ moves: { "PROJ-1": moves } })[0].slice(0, 2)).toEqual([["In Progress → In Review", "Kim"], ["To Do → In Progress", "Robin"]]);
+  expect(shown({ moves: { "PROJ-101": moves } }, "PROJ-101")[0]).toHaveLength(3);
+  expect(shown({ moves: { "PROJ-1": "failed" } })[0][0][0]).toContain("could not be read from Jira");
+  expect(shown({ moves: { "PROJ-1": [] } })[0][0][0]).toContain("It was never moved.");
+  expect(shown({ tracker: "github" })).toEqual([]);
+});
+
+test("the stage history is asked once for each opening of a ticket, and never for a list", async () => {
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  const asked: string[] = [];
+  const reply = async (url: string) => {
+    if (url.includes("part=history")) { asked.push(new URL(url, "http://x").searchParams.get("t")!); return Response.json({ key: "PROJ-1", events: [] }); }
+    return url.includes("part=ticket") ? Response.json(fixture.more["PROJ-1"]) : url.includes("chain") ? new Response("no", { status: 404 }) : Response.json(fixture.model);
+  };
+  for (const [hash, want] of [["#/status", []], ["#/status?t=PROJ-1", ["PROJ-1"]]] as [string, string[]][]) await onPage(hash, reply, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      for (let i = 0; i < 3; i++) { await status.load(); await settle(); }
+      expect(asked).toEqual(want);
+      if (want.length) expect(host.textContent).toContain("It was never moved.");
+    } finally { unmount(); }
+  });
+});
+
 test("a ticket of another version says where it is and what here needs it, and an unknown one is not found", () => {
   const { el, went } = draw({ t: "PROJ-101" });
   expect(el.textContent).toContain("This ticket is in v0.9.2, not in v0.9.1.");
@@ -122,12 +149,14 @@ test("100% means that every ticket is done", () => {
   expect([pctDone(3992, 4711), pctDone(4710, 4711), pctDone(4711, 4711), pctDone(0, 0)]).toEqual(["84.7%", "99.9%", "100%", "0%"]);
 });
 
-test("the line under the heading gives the age of the Jira copy and names each source that is missing or old", () => {
+test("13711: the line under the heading gives the age of every source, and names each one that is missing or old", () => {
   const now = Date.parse("2026-01-15T15:00:00.000Z");
   const said = (sources: object, at = {}, failed = "") => (sourceLine({ ...model, sources: { ...model.sources, ...sources } }, at, now, failed) as unknown as El).textContent;
-  expect(said({})).toBe("The Jira copy is 3 hours old.");
-  expect(said({}, { jira: "2026-01-15T14:50:00.000Z" })).toBe("The Jira copy is 10 minutes old.");
-  expect(said({ jira: { state: "ok", stale: true } })).toBe("The Jira copy does not say how old it is.");
+  const rest = "the live sessions, the CI records of the last hour, the list of what this version promises, the owed proofs and the GitHub check results are 3 hours old.";
+  expect(said({})).toBe(`The Jira copy is 3 hours old.The state database, the git history, ${rest}`);
+  const at = { jira: "2026-01-15T14:50:00.000Z", db: "2026-01-15T14:59:50.000Z", heard: "2026-01-15T14:59:55.000Z" };
+  expect(said({}, at)).toBe(`The Jira copy is 10 minutes old.The state database is less than a minute old. The git history, ${rest} The server last answered less than a minute ago.`);
+  expect(said({ jira: { state: "ok", stale: true } })).toStartWith("The Jira copy does not say how old it is.");
   expect(said({ db: { state: "disabled", reason: "switched off here.", stale: false } })).toContain("The state database is switched off: switched off here.");
   expect(said({ owed: { state: "error", reason: "bad line", at: "2026-01-15T14:00:00.000Z", stale: false } })).toContain("The owed proofs could not be read: bad line. Shown as read 60 minutes ago.");
   expect(said({ promises: { state: "ok", at: "2026-01-07T15:00:00.000Z", stale: true } })).toContain("The list of what this version promises is 8 days old.");
@@ -152,7 +181,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   put("history", { replaceState() {}, pushState() {} });
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
-  put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
+  put("fetch", (url: string) => (url === "/api/machines" ? Promise.resolve(Response.json({ listed: true, machines: [] })) : url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
   page.document = { createElement: (tag: string) => new El(tag), createElementNS: (_: string, tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
@@ -296,8 +325,16 @@ test("13711: a read that gets no answer ends after half a minute, the page says 
       await status.load();
       AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
       world.fetch = (_, init) => new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason)));
+      const wait = globalThis.setTimeout, timers: { run: () => void; ms: number }[] = [];
+      globalThis.setTimeout = ((run: () => void, ms: number) => { timers.push({ run, ms }); return 0; }) as unknown as typeof setTimeout;
       const hung = status.load();
+      globalThis.setTimeout = wait;
       expect(limits).toEqual([30_000]);
+      expect(host.textContent).not.toContain("The server does not answer.");
+      const silent = timers.find((t) => t.ms > 20_000)!;
+      expect(silent.ms).toBeLessThanOrEqual(30_000);
+      silent.run();
+      expect(host.textContent).toContain("The server does not answer. This is the last good read.");
       stop.abort(new Error("no answer"));
       await hung;
       expect(host.textContent).toContain("The server does not answer. This is the last good read. The last good answer came less than a minute ago.");
@@ -326,7 +363,7 @@ test("14535:a refused key on the Status page says the link no longer works and h
   });
 });
 
-test("13481: Needs you says nothing about an old Jira copy, a missing ledger or an item still being prepared, and the Status view does", async () => {
+test("13481: Needs you says nothing about an old Jira copy or an item still being prepared, and the Status view does", async () => {
   const at = new Date(Date.now() - 53 * 60_000).toISOString();
   const quiet = { ...fixture.model, sources: { ...fixture.model.sources, jira: { state: "ok", stale: true, at } }, asks: [], notReady: [{ id: "b", key: "PROJ-8", text: "B", reason: "a step row" }], notes: [], owed: { state: "absent" } };
   for (const view of ["needs", "breakdown"]) {
@@ -334,7 +371,7 @@ test("13481: Needs you says nothing about an old Jira copy, a missing ledger or 
       const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
       try {
         await status.load();
-        const said = [/The Jira copy is 53 minutes old\./, /There is no owed ledger on this machine\./, /1 item is marked for you, but is not ready/];
+        const said = [/The Jira copy is 53 minutes old\./, /1 item is marked for you, but is not ready/];
         for (const words of said) if (view === "needs") expect(host.textContent).not.toMatch(words); else expect(host.textContent).toMatch(words);
         if (view === "needs") expect(host.textContent).toContain("Nothing needs you.");
       } finally {
@@ -500,7 +537,7 @@ test("the first view answers three questions in sentences", () => {
   const blind = withWork({ merged: [] });
   blind.sources.git = { state: "error", stale: false } as never;
   expect(nowWords(blind, NOW).now).toEndWith("What was merged today cannot be read here.");
-  expect((nowView(blind, { all: "" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
+  expect((nowView(blind, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
 });
 
 test("a list that is missing, not read or old never reads as good news", () => {
@@ -518,7 +555,7 @@ test("a list that is missing, not read or old never reads as good news", () => {
   for (const [name, work, owed, asks, old, words] of cases) {
     const m = { ...withWork({ ...none, ...work }, asks), owed } as ReturnType<typeof withWork>;
     m.sources.git = { state: "ok", at: ago(20), stale: false };
-    const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El, part = (id: string) => el.marked("now", id)[0];
+    const el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El, part = (id: string) => el.marked("now", id)[0];
     for (const [id, text] of Object.entries(words)) {
       expect([name, id, part(id).textContent]).toEqual([name, id, expect.stringContaining(text)]);
       if (id === "you") expect([name, part(id).textContent]).toEqual([name, expect.not.stringMatching(good)]);
@@ -558,7 +595,7 @@ test("rows that were left out give no all-clear for every piece of work", () => 
 
 const TOP = { heading: "Phones for everybody", front: [{ title: "Import events", note: "Two of three work." }, { title: "Draw the month" }], moved: ["Dark colours"], parked: ["Team calendar"], changed: { at: ago(1), why: "phones first" } };
 const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: object = {}, ui: Patch = {}) => {
-  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "", ...ui }, (p: Patch) => went.push(p), NOW) as unknown as El;
+  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "", nb: "order", ...ui }, (p: Patch) => went.push(p), NOW) as unknown as El;
   return { el, went, part: (id: string) => el.marked("now", id)[0], list: () => el.marked("block", "now-list")[0] };
 };
 
@@ -566,7 +603,7 @@ test("without the history of the order the top drawing says that what moved back
   expect(drawTop({ moved: null }).part("viz").textContent).toContain("What moved back is not recorded while a file owns the order of work.");
 });
 
-test("the redesigned Now view opens with the top drawing, Needs you, named holds, and one ordered list", () => {
+test("Now in order has the top drawing, Needs you, named holds, and one ordered list", () => {
   const { el, went, part, list } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
   expect(el.find((e) => !!e.dataset.now).map((e) => e.dataset.now)).toEqual(["viz", "you", "holds"]);
   expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
@@ -594,6 +631,25 @@ test("the top of the first view never reads as good news when something was not 
   expect(drawTop().part("you").textContent).not.toContain("last written");
 });
 
+test("the list of done work says when it is still being read and when nothing matches", () => {
+  const doneList = (closed: object[] | null, nq = "") => drawTop({}, [], { closed }, {}, { nf: "done", nq }).list().textContent;
+  const one = { ...fixture.model.tickets[0], key: "PROJ-80", title: "Done item", step: "done/merged", merged: [200] };
+  expect(doneList(null)).toContain("Reading done tickets…");
+  expect(doneList([one])).toContain("Done item");
+  expect(doneList([one], "something else")).toContain("No done ticket matches.");
+});
+
+test("the bar of the top drawing names each state that has work, and only those", () => {
+  const bar = drawTop({}, [], { closed: null, counts: { ...model.counts, done: 3 } }, {}, { nf: "done" }).part("viz").find((e) => e.className === "w21-now-bar")[0];
+  const parts = bar.find((e) => !!e.dataset.seg), done = parts.find((e) => e.dataset.seg === "done")!;
+  expect(done.attrs["aria-label"]).toMatch(/^Done: 3 \(/);
+  expect(bar.find((e) => e.className === "w21-now-bar-empty")).toEqual([]);
+  const noWork = { dropped: [], running: [], waiting: [], faster: [] };
+  const empty = drawTop({ front: [], parked: [] }, [], { closed: [], tickets: [] }, noWork).part("viz");
+  expect(empty.find((e) => e.className === "w21-now-bar-empty")).toHaveLength(1);
+  expect(empty.find((e) => !!e.dataset.seg)).toEqual([]);
+});
+
 test("text from outside is text in the top of the first view", () => {
   const { el, list } = drawTop({ front: [{ title: HOSTILE, note: HOSTILE }], moved: [HOSTILE], parked: [HOSTILE] }, [{ id: "a", text: HOSTILE, now: true }]);
   expect([list().tags("p")[0].textContent, el.tags("img")]).toEqual([HOSTILE, []]);
@@ -607,7 +663,7 @@ test("the last change of the order has its time, its day when that is not today,
 
 test("the single unified list shows every piece once with its state mark, owner, details and merged list", () => {
   const drawNow = (work: object) => {
-    const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;
+    const el = nowView(withWork(work), { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
     return { el, list: el.marked("block", "now-list")[0], merged: el.marked("block", "merged")[0] };
   };
   const fresh = drawNow({});
@@ -628,11 +684,11 @@ test("the single unified list shows every piece once with its state mark, owner,
 
 test("a long unified list shows twenty-five rows by default, and one press shows all", () => {
   const running = Array.from({ length: 30 }, (_, i) => piece(`r${i}`)), went: Patch[] = [];
-  const drawn = (all: string) => (nowView(withWork({ running, dropped: [], waiting: [], faster: [] }), { all }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "now-list")[0];
+  const drawn = (all: string) => (nowView(withWork({ running, dropped: [], waiting: [], faster: [] }), { all, nb: "order" }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "now-list")[0];
   expect(drawn("").tags("li").filter((li) => li.dataset.work)).toHaveLength(25);
   const toggle = drawn("").tags("button").find((b) => b.textContent === "Show all 30")!;
   toggle.onclick!();
-  expect(went).toEqual([{ all: "now-list" }]);
+  expect(went).toEqual([{ nb: "order", all: "now-list" }]);
   expect(drawn("now-list").tags("li").filter((li) => li.dataset.work)).toHaveLength(30);
 });
 
@@ -663,29 +719,29 @@ test("no answer says that every piece has somebody while a piece of an audit has
 });
 
 test("a row's More stays open when the page draws itself again", () => {
-  const details = () => (nowView(withWork({}), { all: "" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
+  const details = () => (nowView(withWork({}), { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
   const press = (open: boolean) => { const d = details(); d.open = open; d.ontoggle(); return details().open; };
   expect([details().open, press(true), press(false)]).toEqual([false, true, false]);
 });
 
 test("outside text stays text in the first view, and ages and titles read as words", () => {
   const rows = [piece("x", { text: HOSTILE, who: HOSTILE, next: HOSTILE, waits: HOSTILE })];
-  const el = nowView(withWork({ dropped: rows, running: rows, waiting: rows, faster: rows, merged: [{ number: 1, day: "", title: HOSTILE }] }, [{ id: "a", text: HOSTILE }]), { all: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(withWork({ dropped: rows, running: rows, waiting: rows, faster: rows, merged: [{ number: 1, day: "", title: HOSTILE }] }, [{ id: "a", text: HOSTILE }]), { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
   expect(el.textContent).toContain(HOSTILE);
   expect(el.tags("img")).toEqual([]);
   expect([0, 1, 59, 60, 47 * 60, 48 * 60].map((m) => ageWords(m * 60_000))).toEqual(["less than a minute", "1 minute", "59 minutes", "1 hour", "47 hours", "2 days"]);
   expect(["feat(ci): [PROJ-1] the page opens", "fix!: PROJ-2: a line", "Plain words"].map(plainTitle)).toEqual(["The page opens", "A line", "Plain words"]);
 });
 
-test("the page opens on Now where there is work to show, and on Breakdown where there is none", async () => {
+test("the page opens on Now where there is work to show, and on Breakdown where there are only tickets", async () => {
   for (const [work, title, other] of [[WORK, "Where things stand", "Outside the promises"], [null, "Outside the promises", "Where things stand"]] as const) {
-    for (const hash of ["#/status", "#/status?view=now"]) await onPage(hash, async () => Response.json({ ...fixture.model, work }), async (host) => {
+    await onPage("#/status", async () => Response.json({ ...fixture.model, work }), async (host) => {
       const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
       try {
         await status.load();
         expect(host.textContent).toContain(title);
         expect(host.textContent).not.toContain(other);
-        expect(host.marked("stView", "now")).toHaveLength(work ? 1 : 0);
+        expect(host.marked("stView", "now")).toHaveLength(1);
       } finally {
         unmount();
       }
@@ -693,7 +749,24 @@ test("the page opens on Now where there is work to show, and on Breakdown where 
   }
 });
 
-test("a view cleared from the address while a read lands is not put back, and view=now without work is corrected", async () => {
+test("without work and without a ticket the page opens on the start view, and reads it once", async () => {
+  const bare = { ...fixture.model, work: null, tickets: [], versions: [], version: null }, asked: string[] = [];
+  const first = { projects: [{ name: "shop", current: true, last: null }], changes: [], stopped: null, next: [] };
+  await onPage("#/status", async (url: string) => { asked.push(url); return Response.json(url.includes("part=start") ? first : url.includes("part=closed") ? { tag: "", tickets: [] } : bare); }, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      await Bun.sleep(0);
+      expect(host.textContent).toContain("Your projects 1shop");
+      await status.load();
+      expect(asked.filter((u) => u.includes("part=start"))).toHaveLength(1);
+    } finally {
+      unmount();
+    }
+  });
+});
+
+test("a view cleared from the address while a read lands is not put back", async () => {
   const at = () => (globalThis as any).location;
   const writes = () => {
     const written: string[] = [];
@@ -711,19 +784,6 @@ test("a view cleared from the address while a read lands is not put back, and vi
       await loading;
       expect(host.textContent).toContain("Where things stand");
       expect(written.at(-1)).toContain("view=now");
-    } finally {
-      unmount();
-    }
-  });
-  await onPage("#/status", async () => Response.json({ ...fixture.model, work: null }), async (host) => {
-    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
-    try {
-      await status.load();
-      at().hash = "#/status?view=now";
-      written.length = 0;
-      await status.load();
-      expect(host.textContent).toContain("Outside the promises");
-      expect(written.at(-1)).toContain("view=breakdown");
     } finally {
       unmount();
     }
@@ -946,6 +1006,19 @@ test("a link to a blocker stays in its row", () => {
   expect(leadOf(el)).not.toContain("waiting");
 });
 
+test("14220: no open ticket leaves Waiting on empty", () => {
+  const waits = (step: string, extra: object = {}) => textsIn(rowOf(draw({ by: "prio", prio: "Low", promise: "1" }, like(2, () => ({ step, blockedBy: [], note: undefined, owed: 0, ...extra }))).el, 500), "w21-won");
+  const open = model.stages.filter((s) => s.id !== "done").flatMap((s) => s.steps).filter((s) => s.live).map((s) => s.id);
+  expect(open.length).toBeGreaterThan(20);
+  for (const step of open) expect([step, Boolean(waits(step)[0]) && waits(step)[0] !== "–"]).toEqual([step, true]);
+  expect(waits("todo/ready")).toEqual(["A free agent"]);
+  expect(waits("todo/backlog")).toEqual(["A place in the work"]);
+  expect(waits("todo/held")).toEqual(["Reason not known"]);
+  expect(waits("todo/held", { note: "Waiting for the chief’s decision" })).toEqual(["Waiting for the chief’s decision"]);
+  expect(waits("todo/part", { owed: 1 })).toEqual(["A proof"]);
+  expect(waits("done/merged")).toEqual(["–"]);
+});
+
 test("the sentence about the bars goes while a status is open", () => {
   const hints = (ui: Patch) => draw(ui).el.find((e) => e.className === "w21-hint").map((e) => e.textContent).join(" ");
   expect(hints({ by: "prio" })).toContain("share of its row");
@@ -1064,7 +1137,7 @@ test("the total, the groups and a place filter are the same rows", () => {
   const work = { running: [piece("r1", { place: 5, busy: true, prs: [41] })], waiting: [piece("w1", { state: "waiting", wakes: "main:#9000", place: 2 })], dropped: [], unstarted: [], faster: [], merged: [], offRows: [9] };
   expect(listCounts(withWork(work).work, { place: "" })).toEqual({ total: 2, parts: [["running", 1], ["waiting", 1], ["not started", 0], ["without an owner", 0]], busy: 1 });
   expect(listCounts(withWork(work).work, { place: "5" }).total).toBe(1);
-  const el = nowView(withWork(work), { all: "", place: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(withWork(work), { all: "", place: "", nb: "order" }, () => {}, NOW) as unknown as El;
   expect(el.marked("block", "now-list")[0].textContent).toContain("Place 5");
   expect(el.marked("block", "now-list")[0].textContent).toContain("A session works on it now");
   expect(el.marked("block", "offrows")[0].textContent).toContain("#9");
@@ -1072,7 +1145,7 @@ test("the total, the groups and a place filter are the same rows", () => {
 
 test("work rows with no order keep database place ordering in the single list", () => {
   const m = withWork({ running: [piece("r2", { place: 5 }), piece("r1", { place: 1 })], waiting: [], dropped: [], faster: [] });
-  const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
   expect(el.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work).map((li) => li.dataset.work)).toEqual(["r1", "r2"]);
 });
 
@@ -1411,7 +1484,7 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
     ["example/repo", 12, "Waiting for schema migration"],
     ["example/other", 12, "Needs your approval on export format"],
   ]);
-  const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
   const holdsCard = el.marked("now", "holds")[0];
   expect(holdsCard.tags("h2")[0].textContent).toBe("Pull requests on hold 2");
   expect(holdsCard.textContent).toContain("PR #12");
@@ -1423,7 +1496,7 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
   expect(el.marked("block", "offrows")[0].textContent).not.toContain("#12");
 
   const unreadDb = { ...withWork({}), openPullRequests: [], sources: { ...model.sources, db: { state: "error", stale: false } } };
-  const unreadHolds = (nowView(unreadDb, { all: "" }, () => {}, NOW) as unknown as El).marked("now", "holds")[0];
+  const unreadHolds = (nowView(unreadDb, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "holds")[0];
   expect(unreadHolds.tags("h2")[0].textContent).toBe("Pull requests on hold –");
   expect(unreadHolds.textContent).not.toContain("No pull requests on hold.");
 });
@@ -1446,7 +1519,7 @@ test("every count in the top drawing and filter bar opens the exact number of ma
   expect(summary).toMatchObject({ done: 6, runs: 2, waits: 2, nobody: 4, parked: 2, open: 8, total: 14 });
 
   const clicks: Patch[] = [];
-  const root = nowView(m, { all: "" }, (p: Patch) => clicks.push(p), NOW) as unknown as El;
+  const root = nowView(m, { all: "", nb: "order" }, (p: Patch) => clicks.push(p), NOW) as unknown as El;
   const viz = root.marked("now", "viz")[0];
   for (const [bucket, expected] of [["done", 6], ["runs", 2], ["waits", 2], ["nobody", 4]] as const) {
     const tile = viz.marked("bucket", bucket)[0];
@@ -1482,7 +1555,7 @@ test("every count in the top drawing and filter bar opens the exact number of ma
 
   clicks.length = 0;
   filterBar.marked("placeChip", "front")[0].onclick!();
-  expect(clicks[0]).toEqual({ np: "front", all: "now-list" });
+  expect(clicks[0]).toEqual({ nb: "order", np: "front", all: "now-list" });
   expect("place" in clicks[0]).toBe(false);
 
   const released = {
@@ -1589,7 +1662,7 @@ test("Now classifies version tickets using open blockers only, matches runningVe
     counts: { ...model.counts, done: 1, open: 0, total: 1 },
     top: { heading: "Goal", front: [], moved: [], parked: ["Parked only"], changed: null },
   };
-  const vizText = (nowView(unreadWithParked, { all: "" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0].textContent;
+  const vizText = (nowView(unreadWithParked, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0].textContent;
   expect(vizText).toContain("Open work not read");
   expect(vizText).not.toContain("100% done");
 

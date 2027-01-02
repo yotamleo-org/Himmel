@@ -57,6 +57,11 @@ check "$(run "$wt" "$anchor" "$wt/scripts/cr/clear-review-marker.sh" | tr '\n' '
 check "$(run "$wt" - scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T4 unset HIMMEL_REPO exits 2"
 check "$(run "$wt" "" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T5 empty HIMMEL_REPO exits 2"
 check "$(run "$wt" "$bare" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T6 anchor lacks writer exits 2"
+ln -s "$anchor" "$wt/C:"; check "$([ -f "$wt/C:/scripts/cr/clear-review-marker.sh" ] && echo yes)" yes "T6b the folder C: leads to the anchor"
+check "$(run "$wt" "C:/" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T6b a drive name is a relative anchor: exits 2"
+err=$(cd "$wt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="C:/" bash scripts/cr/clear-review-marker.sh 2>&1 >/dev/null)
+case "$err" in *"is not an absolute path"*) pass=$((pass + 1)) ;; *) echo "FAIL: T6b refuses for another reason: $err"; fail=1 ;; esac
+rm -f "$wt/C:"
 out=$(cd "$wt" && CR_ANCHOR_HANDED_OFF=1 HIMMEL_REPO="$anchor" bash scripts/cr/clear-review-marker.sh 2>/dev/null; echo "rc=$?")
 check "$out" "rc=2" "T7 second hop refuses"
 err=$(cd "$anchor" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$anchor" bash scripts/cr/clear-review-marker.sh 2>&1 >/dev/null)
@@ -210,7 +215,7 @@ for entry in $(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' --
     out=$(cd "$fx" && env -i PATH="$ev/fakebin:/usr/bin:/bin" HOME="$fx" bash "$fx/$entry" 2>&1 </dev/null | tr '\n' ' ')
     check "$out|$([ -e "$sent" ] && echo sourced || echo clean)" "REACHED |clean" "T25 $entry: a PATH-shadowed dirname must not pick the sourced hand-off"
 done
-t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/cr-scores.sh scripts/handover/known-findings.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh scripts/handover/write-verdict.sh"
+t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/cr-scores.sh scripts/handover/known-findings.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh scripts/handover/write-verdict.sh"
 t25_got=$(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' -- scripts/cr scripts/handover ':!*test-*' | sort | tr '\n' ' ' | sed 's/ $//')
 check "$t25_got" "$t25_want" "T25 hand-off entry set matches the pinned list ($t25_n found)"
 

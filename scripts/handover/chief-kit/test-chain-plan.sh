@@ -370,15 +370,13 @@ if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.index
 else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 NCEOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$ND/gh"
-# shellcheck disable=SC2016  # the $ names are literal text of the fake classifier
-printf '#!/usr/bin/env bash\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$ND/classify"
 # shellcheck disable=SC2016  # the $ names are literal text of the fake Jira CLI, expanded when it runs
 printf '#!/usr/bin/env bash\n[ "$1" = get ] || exit 2\nprintf "%%s\\tTask\\t%%s\\tt\\n" "$2" "$LIVE_STATUS"\n' > "$ND/jira"
-chmod +x "$ND/gh" "$ND/classify" "$ND/jira"
+chmod +x "$ND/gh" "$ND/jira"
 nd_blocks() {
     local o
     o="$(HOME="$ND/home" HANDOVER_DIR="$ND/ho" USER_SLUG=tester NEXT_DISPATCH_MIRROR="$ND/mir/HIMMEL" NEXT_DISPATCH_GH_CMD="$ND/gh" \
-        NEXT_DISPATCH_CLASSIFY_CMD="$ND/classify" NEXT_DISPATCH_JIRA_CMD="$ND/jira" NEXT_DISPATCH_JIRA_CLI="$ND/notcore/index.js" \
+        NEXT_DISPATCH_JIRA_CMD="$ND/jira" NEXT_DISPATCH_JIRA_CLI="$ND/notcore/index.js" \
         NEXT_DISPATCH_GIT_DIR="$ND/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off TICKET_STATUS_STATE_DIR="$ND/ts" \
         HIMMEL_ADMISSIONS_LEDGER="$ND/ledger.jsonl" LIVE_STATUS="$1" bash "$HERE/next-dispatchable.sh" --no-classify --why 2>&1)" || { echo "unknown:rc=$?:${o:0:200}"; return; }
     case "$o" in *"# drop ${KP}-9701 blocker ${KP}-9702"*) echo open ;; *"${KP}-9701"*) echo 'done' ;; *) echo "unknown:${o:0:200}" ;; esac

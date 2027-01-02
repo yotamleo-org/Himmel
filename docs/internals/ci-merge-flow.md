@@ -2,7 +2,7 @@
 
 How himmel's CI, the merge gate and a red main fit together. A chief, a worker or an
 adopter reads this page instead of re-deriving the rules. Mechanism detail lives
-elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
+elsewhere: the suite runner in [testing.md](testing.md), what to do when a merge is blocked in
 [stuck-playbook.md](stuck-playbook.md), the worker-side rules in
 `docs/handover/worker-sections/ci-red.md`.
 
@@ -10,11 +10,10 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 - The ruleset requires the check named exactly `codeowner-review-gate`, which is the job's `name:`.
 - The concurrency group of `codeowner-review-gate.yml` names the event. Only a `pull_request` run satisfies the required check, and GitHub keeps one pending run per group: a review event in the same group would replace the pending `pull_request` run and leave the check without a result.
-- The job of `codeowner-review-gate.yml` is skipped only for the owner's own pull requests. A skipped job counts as success, so a wider skip would hide a red. It has no checkout step, and it reads its script and `CODEOWNERS` from the base commit, so a pull request edits neither its gate nor its owners.
+- The job of `codeowner-review-gate.yml` is skipped only for the owner's own pull requests and in a merge queue, where the pull request already passed it. A skipped job counts as success, so a wider skip would hide a red. It has no checkout step, and it reads its script and `CODEOWNERS` from the base commit, so a pull request edits neither its gate nor its owners.
 - A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
 - `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
 - `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
-- `main-red-fix-dispatch.yml` runs on a push to main (or by hand), never on `pull_request_target`, so no pull request runs its own copy of the file with write rights.
 - `workflow-red.yml` and `main-sweep-red.yml` may write issues. Started by `workflow_run`, they run the default branch's copy and check out the default branch. `main-sweep-red.yml` can also be started by hand, with the code of the branch chosen there, so start it only on main. `workflow-red.yml` reads only the run's API record, never files of the commit that triggered it.
 - The concurrency group of `workflow-red.yml` names one workflow and one branch. GitHub keeps one pending run per group and replaces it, so a wider group would drop the report of another workflow or branch.
 - `codeowner-review-gate.yml`, `lockfile-release-age.yml` and `pages.yml` never cancel a running job: the first two would leave a cancelled required check on the pull request, the last a half-published site.
@@ -22,15 +21,54 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 - `ci-image.yml` never runs on a pull request and pushes only from main, so neither a fork nor a branch moves a tag. The run number and attempt are in the tag, because a rebuild of the same commit has new base layers and must not move a tag a job pins.
 - `.pre-commit-config.yaml` leaves the vendored folders out of shellcheck: a repair there would be a local edit that the next update from upstream has to merge.
 
+## Ready for a merge queue, none is switched on
+
+`merge_group` is the event GitHub sends for an entry of a merge queue. Without a queue it never comes, so these parts do nothing today:
+
+- `ci.yml` runs in full for the entry. Its last job `tests` passes on the verdict of `ci-gate`, and the three scans and `lint` report under their own names.
+- That run leaves the titles out. `lint` of `pr.yml` checks the title before, by the account that opened the pull request: dependabot needs no ticket, another robot or an outside contributor needs the shape only. A commit's author name plays no part. After a title was changed, start that job again.
+- `queue-touched.yml` runs the checks that only some files need, when the entry touches them. `scripts/ci/touched.sh` reads the files of the first three from their own workflows.
+- `codeowner-review-gate.yml` and `lockfile-release-age.yml` start with their job skipped, which counts as passed: the pull request already passed both.
+- `pr.yml` must not get the event: it compares the two parents of a pull request's merge commit.
+
+A new required check needs the event too. One that never reports fails every merge of the queue.
+
+GitHub lets an entry read only the saved ShellCheck results of main, never those of another entry. `lint-results.yml` renews them after each merge, without a full run.
+
+### Where each check runs in the queue
+
+`test-ci-gate.sh` (C10) compares this table with the workflows.
+
+| Today | In the queue |
+|---|---|
+| `pr.yml` secret-scan, leak-classes, security-scan | `ci.yml`, jobs of the same names, over the whole tree |
+| `pr.yml` lint | `ci.yml` lint over the whole tree. Not again: the lints that compare one change's lines with what was there before, and the title. They depend on the change alone, and it already passed them |
+| `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
+| `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
+| `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
+| `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
+| `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
+| `config-ui-e2e.yml` part, e2e | `queue-touched.yml` config-ui-e2e |
+| `codeowner-review-gate.yml` gate | Skipped, counts as passed: a review belongs to the pull request |
+| `lockfile-release-age.yml` lockfile-release-age | Skipped, counts as passed: it reads only the packages the change itself adds |
+| `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
+| `test-record.yml` record, missing | Not run: a pull request runs them only to try the nightly recording after an edit to it |
+| `main-tree-checks.yml` tree-checks | `ci.yml`: its tests are part of the full run |
+| `main-full.yml` count | Not run: it only starts `ci.yml` |
+| `lint-results.yml` refill | Not run: it renews what the queue reads, on main |
+| `ci-image.yml` build, digest-bump | Not run: they publish the image from main |
+| `core-release.yml` build, release | Not run: a tag starts them |
+| `release.yml` tarball | Not run: a tag starts it |
+
 ## CI on main, and why PRs never update-branch
 
 A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that
 `scripts/ci/pick-tests.sh` names for the changed files. The full run is `ci.yml`, on main only:
-`main-full.yml` starts it at every tenth merged commit, and once a night if main moved. By hand:
+`main-full.yml` starts it after every merge, and once a night if main moved. By hand:
 `gh workflow run ci.yml --ref main`. The completed run's `headSha` names the exact commit it
 covered. One full run goes at a time and only the newest waits behind it, so a break on main can
-span ten merges and more; the run prints that range and the main-red issue names it. A merge
-below the tenth has no full run of its own. A red full run does not block a
+span the merges that landed during one run; the run prints that range and the main-red issue names it. A
+merge that a newer one overtook while it waited has no full run of its own. A red full run does not block a
 merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
 Every job in `ci.yml` sets `timeout-minutes`, but that clock starts only when the job runs, so
 nothing in the workflow bounds how long a job waits for a runner.
@@ -74,7 +112,7 @@ not a block. A red main never stops all merges: the chief triages it below and t
 comes as its own pull request.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
-because the next full run may be up to ten merges away; a failed dispatch is a WARN
+so that the re-check has a run to name; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
 
 First classify the red, then act:
@@ -208,8 +246,7 @@ record. A floor of more than 10 suites, or an estimated 120 seconds from
 (exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
 is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
-audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow the gate's answer refuses no merge; a caller still
+audit, reason and next command; `ready-check.sh` item 19 prints them. In shadow the gate's answer refuses no merge; a caller still
 refuses when the base changed or cannot be read, or when the gate library or its phase
 cannot be read.
 

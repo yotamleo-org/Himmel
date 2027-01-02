@@ -25,7 +25,7 @@
 #   completes the ticket (merge-on-green.sh --jira-transition), no for a partial
 #   merge. A keyed title with no --contract FAILs by default. --observe opts
 #   into a warn-only read for callers that write no GO. --require-contract
-#   stays accepted for compatibility (go.sh, ready-go.sh, auto-go.sh pass it).
+#   stays accepted for compatibility (go.sh passes it).
 #
 # Checks:
 #   1. Shared snapshot: headRefOid == <head-sha> (full 40 chars); mergeStateStatus
@@ -110,7 +110,7 @@
 #      paths are standalone by design.
 #
 # 12. Trust path: trust_path_check (scripts/lib/go-gate.sh, shared with
-#      merge-on-green and ready-go) against the PR's files and the default
+#      merge-on-green) against the PR's files and the default
 #      branch's scripts/ci/ci-trust-paths.txt. Prints `TRUST-PATH: yes|no` just
 #      before the READY-CHECK line; go.sh refuses a plain GO on `yes`. A refusal
 #      (unreadable list, unresolvable default branch, moved head) FAILs and prints
@@ -1110,7 +1110,7 @@ esac
 if [ "$ONLY7" -eq 0 ]; then
     key_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
     key_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || key_title=""
-    key_out=""; key_rc=0; key_names=""; key_mirror=""; key_missing=""
+    key_out=""; key_rc=0; key_names=""; key_mirror=""; key_missing="" key_named=""
     if [ -z "$key_title" ]; then
         key_out="FAIL unread (cannot read the PR title)"
     elif [ ! -f "$key_lib/ticket-status.sh" ]; then
@@ -1133,7 +1133,9 @@ if [ "$ONLY7" -eq 0 ]; then
             key_mirror=$(. "$key_lib/jira-project.sh" && jira_mirror_dir) || key_mirror=""
             while IFS= read -r key_name; do
                 key_name=$(tr '[:lower:]' '[:upper:]' <<< "$key_name")
-                [ -n "$key_mirror" ] && [ -f "$key_mirror/$key_name.md" ] || key_missing="$key_missing $key_name"
+                key_named=unread
+                [ ! -r "$key_mirror/$key_name.md" ] || key_named=$(sed -nE 's/^key: *"?([^"]*)"?.*$/\1/p' "$key_mirror/$key_name.md")
+                case "${key_named%%$'\n'*}" in ''|"$key_name") ;; *) key_missing="$key_missing $key_name" ;; esac
             done <<< "$key_names"
             if [ -n "$key_missing" ]; then
                 key_out="FAIL$key_missing is not in the Jira mirror (check the key in the title, or refresh the mirror: jira mirror)"
@@ -1159,7 +1161,7 @@ _TIMEOUT_BIN=""
 . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded
 pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
 pr_fetch_why=""
-pr_fetch_spent=0
+pr_fetch_spent=""
 pr_t=""
 pr_fetch_git() {
     local limit="${READY_CHECK_FETCH_LIMIT:-25}" try=1 rc words first="" log start=$SECONDS at pr_t
@@ -1167,9 +1169,9 @@ pr_fetch_git() {
     [ "$limit" -le 25 ] || limit=25
     pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
     log=$(mktemp -t ready-check-fetch.XXXXXX 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
-    while :; do
-        pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
-        [ "$pr_t" -gt 0 ] || break
+    pr_t=$limit
+    [ -z "$pr_fetch_spent" ] || pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
+    while [ "$pr_t" -gt 0 ]; do
         at=$SECONDS; rc=0; pr_mb_git fetch "$@" >"$log" 2>&1 || rc=$?
         [ "$rc" -ne 0 ] || { pr_fetch_why=""; break; }
         words=$(tr -s '[:space:]' ' ' < "$log" | sed 's#://[^[:space:]]*@#://#g')
@@ -1178,6 +1180,7 @@ pr_fetch_git() {
         first="${first:-$pr_fetch_why}"
         [ "$try" -lt 3 ] && [ $((limit - pr_fetch_spent - (SECONDS - start))) -gt "$try" ] || break
         sleep "$try"; try=$((try + 1))
+        pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
     done
     pr_fetch_spent=$((pr_fetch_spent + SECONDS - start))
     [ "$log" = /dev/null ] || rm -f "$log"
@@ -2543,7 +2546,7 @@ check_interaction() {
         esac
     else
         ic_other_repo "$anchor" && return 0
-        [ -e "$anchor/scripts/handover/chief-kit/go.sh" ] || return 0
+        [ -d "$anchor/scripts/handover/chief-kit" ] || return 0
         ic_result=refuse ic_reason=gate-unavailable ic_next=""
     fi
     if [ "$ic_result" = would-refuse ]; then

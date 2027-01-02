@@ -92,7 +92,6 @@ MARKERS = {
     'blocker-unknown': ('dispatcher', 'blocker-unknown ', ("'blocker-unknown ' + ', '.join(unknown)",)),
     'open-prs-unknown': ('dispatcher', 'open PRs unknown', ("'open PRs unknown (gh failed): ownership cannot be checked'",)),
     'status-unreadable': ('dispatcher', 'status-events.jsonl unreadable', ("'status-events.jsonl unreadable and the key has a merge on main'",)),
-    'classification-none': ('dispatcher', 'classification none', ("'classification ' + (", "else 'none (cloud-route gave no verdict)'")),
     'below-top': ('dispatcher', 'below --top', ("r = 'below --top %d' % top",)),
     'unknown-reason': ('dispatcher', 'unknown (', ("d = 'unknown (no drop reason recorded)'",)),
     'owned-by': ('dispatcher', 'owned by ', ("drop(i, 'owned by ' + owner.get(i['key'], 'a live worker'))",)),
@@ -107,16 +106,14 @@ MARKERS = {
     'label': ('dispatcher', 'label ', ("'label ' + ','.join(",)),
     'type': ('dispatcher', 'type ', ("'type ' + i['type']",)),
     'platform': ('dispatcher', 'platform (', ("'platform (dropped-platform title)'",)),
+    'writes-outside': ('dispatcher', 'writes outside the repository: ', ("drop(i, 'writes outside the repository: ' + outside)",)),
     'residual-depth': ('dispatcher', 'residual-depth ', ("'residual-depth %d (",)),
-    'cloud-only': ('dispatcher', 'cloud-only', ("'cloud-only on the priority line'",)),
-    'classification-blocked': ('dispatcher', 'classification BLOCKED', ("'classification ' + (", "('BLOCKED: ' + ")),
     'live-status': ('dispatcher', 'live status ', ("drop(i, 'live status ' + st)",)),
     'owed-step': ('dispatcher', 'owned next step: ', ("'owned next step: ' + i['owed_wait']['actor']",)),
     'stackable': ('dispatcher', 'stackable on ', ("'stackable on %s (%d/%d)'",)),
     'unowned': ('dispatcher', 'unowned ', ("d = 'unowned %s (",)),
     'listed': ('dispatcher', 'listed ', ("d = 'listed ' + lane_of[k]",)),
-    'lane-local': ('dispatcher', 'LOCAL', ("return ('CLOUD' if c == 'CLOUD-OK' else 'LOCAL'), c", "return 'LOCAL?', ''")),
-    'lane-cloud': ('dispatcher', 'CLOUD', ("return ('CLOUD' if c == 'CLOUD-OK' else 'LOCAL'), c",)),
+    'lane-local': ('dispatcher', 'LOCAL', ("return 'LOCAL'", "return 'LOCAL?'")),
     'lane-resume': ('dispatcher', 'RESUME', ("lane_of[i['key']] = 'RESUME'",)),
     'lane-series': ('dispatcher', 'SERIES ', ("lane_of[k] = 'SERIES ' + h",)),
     'overlap': ('dispatcher', '# overlap ', ("say('# overlap %s %s with %s%s' %",)),
@@ -246,9 +243,8 @@ def read_snapshot(now):
 KEY = r'[A-Z][A-Z0-9_]*-[0-9]+'
 DISPATCH = (('blocker', 'blocker'), ('partial-merge', 'partial-merge'), ('resume-brief', 'resume-brief'),
             ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
-            ('platform', 'platform'), ('residual-depth', 'residual-depth'), ('cloud-only', 'cloud-only'),
-            ('classification-blocked', 'classifier'), ('live-status', 'live-status'),
-            ('owed-step', 'owed'), ('stackable', 'stackable'),
+            ('platform', 'platform'), ('residual-depth', 'residual-depth'), ('writes-outside', 'writes-outside'),
+            ('live-status', 'live-status'), ('owed-step', 'owed'), ('stackable', 'stackable'),
             ('unowned', 'unowned'))
 
 
@@ -289,7 +285,7 @@ def by_disposition(p, key):
             break
     if refusal is None and text.startswith(M('listed')):
         lane = text[len(M('listed')):]
-        listed = lane in (M('lane-local'), M('lane-cloud'), M('lane-resume')) \
+        listed = lane in (M('lane-local'), M('lane-resume')) \
             or re.match(re.escape(M('lane-series')) + KEY + '$', lane) is not None
     if refusal is None and not listed:
         return 'cannot-judge', text

@@ -214,9 +214,8 @@ wrun "$S/in10/consoles/c.md" "$M6" 8 "$S/o13" PATH="$S/tt:$PATH" GHLOG="$S/tt.lo
 check 'C2. control: no read token, main healthy: the watch wakes' "0 1" "$rc $(grep -c '^WAKE pr-watch 77 .*head 1111111' "$S/o13")"
 check 'C2. control: the pull request and reviews reads logged tok=main' 2 "$(grep -c '^tok=main argv=api repos/{owner}/{repo}/pulls/77' "$S/tt.log")"
 
-printf '#!/usr/bin/env bash\nenv > "$S/env.$(basename "$0" .sh)"\n' > "$S/envsg.sh"
-cp "$S/envsg.sh" "$S/envwe.sh"; cp "$S/envsg.sh" "$S/envrc.sh"; cp "$S/envsg.sh" "$S/envci.sh"; cp "$S/envsg.sh" "$S/envdisp.sh"
-printf 'echo "SILENT-WORKER-MERGE N1 pr=1 head=%s: merged"\n' "$H1" >> "$S/envsg.sh"
+printf '#!/usr/bin/env bash\nenv > "$S/env.$(basename "$0" .sh)"\n' > "$S/envwe.sh"
+cp "$S/envwe.sh" "$S/envrc.sh"; cp "$S/envwe.sh" "$S/envci.sh"; cp "$S/envwe.sh" "$S/envdisp.sh"
 printf 'echo "ESCALATE marker-READY"; exit 10\n' >> "$S/envwe.sh"
 printf 'printf "[PASS] 7. coverage\\nTRUST-PATH: no\\nREADY-CHECK PASS\\n"\n' >> "$S/envrc.sh"
 printf 'echo GREEN\n' >> "$S/envci.sh"
@@ -225,18 +224,11 @@ chmod +x "$S"/env*.sh
 knobs() { grep -c '^GH_READ_\(NO_MAIN_FALLBACK\|QUIET\|OFF\|TIMEOUT\|REFUSED_FILE\)=' "$1" 2>/dev/null; }
 rm -f "$S"/env.env*
 : > "$S/chief.md"
-wrun "$S/in11/consoles/c.md" "$M6" 8 "$S/o14" GH_READ_ENV_ROOT="$S/emptyroot" CHIEF_WAIT_SILENT_GO="$S/envsg.sh" -- --doc "$S/chief.md"; rc=$?
-check 'C3. the silent-go child ran and the waiter woke on it' "0 1" "$rc $(grep -c '^WAKE silent-go' "$S/o14")"
-check 'C3. the silent-go child saw no GH_READ_ knob' 0 "$(knobs "$S/env.envsg")"
-rm -f "$S/env.envsg"
-wrun "$S/in12/consoles/c.md" "$M6" 8 "$S/o15" GH_READ_ENV_ROOT="$S/emptyroot" CHIEF_WAIT_SILENT_GO="$S/envsg.sh" GH_READ_NO_MAIN_FALLBACK=1 -- --doc "$S/chief.md"
-check 'C3. control: a knob in the waiter env reaches the child (the env dump is not vacuous)' 1 "$(knobs "$S/env.envsg")"
 HA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-printf 'auto_go\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8404\t2099-01-01\tfixture\n' > "$S/flags.tsv"
 wd2="$S/$KP-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n- 10:00 READY 2566 %s GREEN\n' "$HA" > "$wd2"
 M7="$S/ready.fleet.json"; bash "$FM" add "$M7" --lane native "$wd2" >/dev/null 2>&1
 mkdir -p "$S/in13/consoles"; printf 'N2\t0\n' > "$S/in13/consoles/c.md.wait.ready"
-wrun "$S/in13/consoles/c.md" "$M7" 12 "$S/o16" GH_READ_ENV_ROOT="$S/emptyroot" HIMMEL_FLAGS_TSV="$S/flags.tsv" HIMMEL_CONFIG_DIR="$S/no-conf" \
+wrun "$S/in13/consoles/c.md" "$M7" 12 "$S/o16" GH_READ_ENV_ROOT="$S/emptyroot" HIMMEL_CONFIG_DIR="$S/no-conf" \
     CHIEF_WAIT_WORKER_EVENT="$S/envwe.sh" CHIEF_WAIT_READY_CHECK="$S/envrc.sh" CHIEF_WAIT_CI="$S/envci.sh" CHIEF_WAIT_DISPOSITION="$S/envdisp.sh" -- --doc "$S/chief.md"; rc=$?
 check 'C4. the READY reached the worker-event and ready-check children' "0 1 1 1" "$rc $(grep -c '^WAKE ready 2566' "$S/o16") $([ -s "$S/env.envwe" ] && echo 1) $([ -s "$S/env.envrc" ] && echo 1)"
 check 'C4. the worker-event child saw no GH_READ_ knob' 0 "$(knobs "$S/env.envwe")"

@@ -15,83 +15,6 @@
   },
   "models": [
     {
-      "id": "queue-lock-release",
-      "spec": "model-check/pr-4322-b5c7c250cf2d6ca89a4a2b5089ef6d23633b1b8c-queue-lock.MQdmDv/inputs/ReleaseClaim.tla",
-      "config": "model-check/pr-4322-b5c7c250cf2d6ca89a4a2b5089ef6d23633b1b8c-queue-lock.MQdmDv/inputs/ReleaseClaim.cfg",
-      "sha256": [
-        {
-          "path": "model-check/pr-4322-b5c7c250cf2d6ca89a4a2b5089ef6d23633b1b8c-queue-lock.MQdmDv/inputs/ReleaseClaim.tla",
-          "sha256": "aaeab174898e4533cf2e255bb72798308628847bd26db5570c01d512cb5eab6f"
-        },
-        {
-          "path": "model-check/pr-4322-b5c7c250cf2d6ca89a4a2b5089ef6d23633b1b8c-queue-lock.MQdmDv/inputs/ReleaseClaim.cfg",
-          "sha256": "6d1b5ee0ff07441008b0b19c1715a90698289acd41e323e9c70b46d2f7e5af38"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "NoForeignLockDeletion"
-      ],
-      "controls": [],
-      "synced": {
-        "commit": "607df561693a9874ea9a68aa0032c38a678cdef2",
-        "blobs": [
-          {
-            "path": "scripts/handover/queue-lock.sh",
-            "blob": "ee3702d210aa8d736e7b676a3073bdc4b639fddd"
-          }
-        ],
-        "note": "Re-read the release and takeover paths: the modelled steps are the same, so the known witness stands in the model; the suite does not drive that interleaving"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/test-queue-lock.sh"
-          ]
-        }
-      ],
-      "report_target": "queue-lock"
-    },
-    {
-      "id": "queue-lock-lifecycle",
-      "spec": "model-check/pr-4144-6365d28180e6a531ec4606b71d4500184e817304-queue-lock.T8SGlM/inputs/QueueLock.tla",
-      "config": "model-check/pr-4144-6365d28180e6a531ec4606b71d4500184e817304-queue-lock.T8SGlM/inputs/QueueLock.cfg",
-      "sha256": [
-        {
-          "path": "model-check/pr-4144-6365d28180e6a531ec4606b71d4500184e817304-queue-lock.T8SGlM/inputs/QueueLock.tla",
-          "sha256": "cf88bbcb14fccc90b0285dfb8d749b635f32d469e89db1d809160ca977232443"
-        },
-        {
-          "path": "model-check/pr-4144-6365d28180e6a531ec4606b71d4500184e817304-queue-lock.T8SGlM/inputs/QueueLock.cfg",
-          "sha256": "98e22d3a6aedab465c2056a7807fc6a12b14c13a4879e46ae27aae5fd9fea39e"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "NoLostLock"
-      ],
-      "controls": [],
-      "synced": {
-        "commit": "6365d28180e6a531ec4606b71d4500184e817304",
-        "blobs": [
-          {
-            "path": "scripts/handover/queue-lock.sh",
-            "blob": "b200447084c433d7338c1bda073661b7cf1fec4a"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/test-queue-lock.sh"
-          ]
-        }
-      ],
-      "report_target": "queue-lock"
-    },
-    {
       "id": "succession-relay",
       "spec": "scripts/qa/models/SuccessionTally.tla",
       "config": "scripts/qa/models/SuccessionTally.cfg",
@@ -142,26 +65,26 @@
         }
       ],
       "synced": {
-        "commit": "71193933355e46eacd51dbb5968bbfb8ac4069d9",
+        "commit": "d67da56d385b615ed13b9edaa106180413bfbd46",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/succession-tracker.sh",
-            "blob": "be64faf88ddb1f59e889652fec67cc8a6ff698ef"
+            "blob": "69cefaa008c1d262141223afb4e1bf258347f0a2"
           },
           {
             "path": "scripts/lib/worker-successor.sh",
-            "blob": "4b670c3d2033405e670dc8af2a6e7743748f604a"
+            "blob": "941c84348d0a5bb39163fc6444e8349dc5a3bfbb"
           },
           {
             "path": "scripts/lib/worker-tail-status.sh",
-            "blob": "3d1d95355846d5f064515d21f279e24a8e47837a"
+            "blob": "7f692efe2913b2082035aa7e541d29b226a0eac9"
           },
           {
             "path": "scripts/lib/succession-bullet.sh",
-            "blob": "874173b87bb371c68b015f901518a4df6f891f2c"
+            "blob": "9b6bbe36718b8e74a4979b8007cf9956cd109958"
           }
         ],
-        "note": "re-matched to the code at 71193933355e"
+        "note": "Re-read the diff: comments, how a bullet is read (fenced lines, a comma before hand-off) and one grep; which worker counts as closed, replaced, live or quoted is the same"
       },
       "replay": [
         {
@@ -791,10 +714,6 @@
             "blob": "3ced8c527acdb6a36555eece27f32c908f2b4763"
           },
           {
-            "path": "scripts/handover/chief-kit/auto-go.sh",
-            "blob": "2981f913ce6a3f2cb639450291232ac9ba4a8714"
-          },
-          {
             "path": "scripts/handover/chief-kit/ready-check.sh",
             "blob": "1d6a4d61525c9fe31193768e048587a834ac62e9"
           },
@@ -1255,18 +1174,18 @@
         }
       ],
       "synced": {
-        "commit": "e9412a9bd9d467cebca02677bacfe517a882ec72",
+        "commit": "d67da56d385b615ed13b9edaa106180413bfbd46",
         "blobs": [
           {
             "path": "scripts/lib/api-credit-state.mjs",
-            "blob": "20587216ca1c9499d523c21baeb9781990c243ce"
+            "blob": "c5a95a60c49c53f401e000f7ff70ba2d4590286f"
           },
           {
             "path": "scripts/jira/src/release/allowance.ts",
-            "blob": "1a8ea6ed4bc9329437ddd5a957cb22fa6d3c0fe5"
+            "blob": "9807c84ea5a7caeea0f57d3b561160855806433c"
           }
         ],
-        "note": "Re-read the diff: creditExpiry is new and read-only, readAllowance now orders rows by time; creditState and anchorLedger, the writers this model maps, are the same"
+        "note": "Re-read the code: reserve and settle still read, check and save under the one lock. Settle can also book the late price of a timed-out job; that belongs to the sweep the model leaves out"
       },
       "replay": [
         {
@@ -1290,6 +1209,39 @@
       ]
     }
   ],
+  "path_checks": [
+    {
+      "id": "state-database",
+      "sources": [
+        "scripts/state/db.mjs",
+        "scripts/state/reducers.mjs",
+        "scripts/state/ingest.mjs",
+        "scripts/state/shadow.mjs",
+        "scripts/state/model/",
+        "scripts/qa/path-check.mjs",
+        "scripts/qa/path-check.sh"
+      ],
+      "cmd": [
+        "bash",
+        "scripts/state/model/check.sh"
+      ]
+    },
+    {
+      "id": "queue-lock",
+      "sources": [
+        "scripts/handover/queue-lock.sh",
+        "scripts/handover/queue-lock-model/",
+        "scripts/lib/flock.sh",
+        "scripts/qa/path-check.mjs",
+        "scripts/qa/path-check.sh"
+      ],
+      "cmd": [
+        "bash",
+        "scripts/qa/path-check.sh",
+        "scripts/handover/queue-lock-model/check.mjs"
+      ]
+    }
+  ],
   "not_registered": [
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
@@ -1297,7 +1249,7 @@
     },
     {
       "spec": "model-check/pr-4144-*.d7hw6U/inputs/*.tla",
-      "reason": "earlier draft of queue-lock-lifecycle"
+      "reason": "replaced by scripts/handover/queue-lock-model/QueueLock.tla"
     },
     {
       "spec": "model-check/protocol-ci-lease-*/inputs/*.tla",
@@ -1394,6 +1346,14 @@
     {
       "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
       "reason": "the order of events before it was re-matched; replaced by specs/models/merge-and-go-gates/MergeAndGoGates.tla"
+    },
+    {
+      "spec": "model-check/pr-4322-*/inputs/*.tla",
+      "reason": "replaced by scripts/handover/queue-lock-model/QueueLock.tla"
+    },
+    {
+      "spec": "model-check/pr-4144-*.T8SGlM/inputs/*.tla",
+      "reason": "replaced by scripts/handover/queue-lock-model/QueueLock.tla"
     }
   ]
 }

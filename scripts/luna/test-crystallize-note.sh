@@ -201,6 +201,31 @@ fi
 rm -rf "$SB"
 
 LIST_MODEL="$(node "$SCRIPT_DIR/../lib/supported-models.cjs" resolve --model opus)"
+SB="$(mktemp -d -t crystallize-left-out.XXXXXX)" || exit 1
+NOTE="$SB/note.md"; TR="$SB/t.jsonl"
+mkdir -p "$SB/marked"; : > "$SB/marked/.salus"
+write_note "$NOTE"
+printf '{"text":"Read %s/marked/nameone.md"}\n{"text":"List:\\n%s/marked/nametwo.md"}\n{"text":"Ran the tests"}\n' "$SB" "$SB" > "$TR"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Read $SB/marked/nameone.md." \
+    STUB_TRANSCRIPT_DUMP="$SB/seen.jsonl" \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if [ -s "$SB/seen.jsonl" ] && ! grep -Eq "nameone|nametwo" "$SB/seen.jsonl" && grep -Fq 'Ran the tests' "$SB/seen.jsonl"; then
+    pass "the model reads no line that names a left-out folder"
+else
+    fail "the model reads a line that names a left-out folder"
+fi
+if grep -q '^crystallized: true$' "$NOTE" && ! grep -Fq nameone "$NOTE"; then
+    pass "a left-out folder named by the model does not reach the note"
+else
+    fail "a left-out folder named by the model reached the note"
+fi
+write_note "$NOTE"
+sed "s#^worktree: .*#worktree: $SB/marked#" "$NOTE" > "$NOTE.new" && mv "$NOTE.new" "$NOTE"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success CRYSTALLIZE_MARKER="$SB/marker" \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if [ ! -e "$SB/marker" ]; then pass "no model call for a session inside a left-out folder"; else fail "the model ran for a session inside a left-out folder"; fi
+rm -rf "$SB"
+
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-model.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
@@ -307,6 +332,9 @@ cli_sandbox
 mkdir -p "$SB/tree/scripts/luna" "$SB/tree/scripts/lib" "$SB/tmp"
 cp "$CRYS" "$SB/tree/scripts/luna/crystallize-note.sh"
 cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SCRIPT_DIR/../lib/session-note.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SB/tree/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/left_out_paths.py" "$SB/tree/scripts/lib/"
+mkdir -p "$SB/tree/scripts/guardrails"
+cp "$SCRIPT_DIR/../guardrails/phi-egress-lib.sh" "$SB/tree/scripts/guardrails/"
 printf 'native_auth_pin_env() { return 0; }\n' > "$SB/tree/scripts/lib/native-auth-pin.sh"
 RC=0
 env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT CRYSTALLIZE_MODEL=opus ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
@@ -474,20 +502,31 @@ rm -rf "$SB"
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; MARK="$SB/marker.txt"; PIDS="$SB/pids"
 write_note "$NOTE"; printf '{}\n' > "$TR"
+GATED="$SB/gated-stub.sh"
+cat > "$GATED" <<EOF
+#!/usr/bin/env bash
+: > "$SB/started"
+for _ in \$(seq 600); do [ ! -e "$SB/go" ] || break; sleep 0.1; done
+exec "$STUB" "\$@"
+EOF
+chmod +x "$GATED"
 (
     if command -v setsid >/dev/null 2>&1; then
-        env CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=slow CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
+        env CRYSTALLIZE_CLAUDE_BIN="$GATED" STUB_MODE=success CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
             setsid bash "$CRYS" "$NOTE" "$TR" </dev/null >/dev/null 2>&1 &
     else
-        ( env CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=slow CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
+        ( env CRYSTALLIZE_CLAUDE_BIN="$GATED" STUB_MODE=success CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
             bash "$CRYS" "$NOTE" "$TR" </dev/null >/dev/null 2>&1 & )
     fi
 ) &
 subpid=$!
-sleep 0.3
+i=0; while [ ! -e "$SB/started" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+if [ -e "$SB/started" ]; then pass "detach: the crystallizer runs before the kill"; else fail "detach: the crystallizer never started"; fi
+child="$(cat "$PIDS"/*.pid 2>/dev/null)"
 kill -- "-${subpid}" 2>/dev/null || kill "$subpid" 2>/dev/null || true
 if [ -s "$MARK" ]; then fail "detach: marker already present before window (test invalid)"; fi
-i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+: > "$SB/go"
+while [ ! -s "$MARK" ] && kill -0 "$child" 2>/dev/null; do sleep 0.1; done
 if [ -s "$MARK" ]; then pass "detach: crystallizer survived the process-group kill"; else fail "detach: child died with the hook's process group"; fi
 rm -rf "$SB"
 

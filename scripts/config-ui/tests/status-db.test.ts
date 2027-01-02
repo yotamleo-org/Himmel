@@ -118,6 +118,15 @@ test("a pointer with a mode the store refuses still says that the order cannot b
   expect((await reader.read()).order).toEqual({ title: "The order of work", rows: [], unread: true });
 });
 
+test("the answers of the gates come from the last seven days, and a gate without a yes or no counts neither way", () => {
+  const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const answer = (id: string, state: string, days: number, seconds: number) => [
+    ["row.open", id, { id, type: "gate", data: { gate: "small", repo: "o/n", branch: "feat/x", head: "a".repeat(40), seconds } }, at(days)], ["row.close", id, { id, state }, at(days)],
+  ];
+  const { env } = seed({ events: [...answer("g-1", "yes", 8, 1), ...answer("g-2", "no", 6, 2), ...answer("g-3", "none", 1, 3), ...answer("g-4", "yes", 1, 4)] });
+  expect(readDbFacts(env).gates).toEqual([{ gate: "small", repo: "o/n", failed: true, seconds: 2 }, { gate: "small", repo: "o/n", failed: false, seconds: 4 }]);
+});
+
 test("the open work rows come with their owner, and a database without the rows table has none", () => {
   const f = readDbFacts(seed({ work: true }).env), of = (type: string) => f.rows.filter((r) => r.type === type).map((r) => [r.body.text, r.state]);
   expect(of("work")).toEqual([["Draw the month faster", "running"], ["Import events from a phone", "waiting"], ["Print the calendar", "open"], ["Mail the weekly report", "running"], ["Cheaper checks", "running"]]);
@@ -319,4 +328,26 @@ test("visibleRows includes open pull rows and open-PR closed pull rows, excludes
   expect(log.some((s) => s.includes("GROUP BY number HAVING"))).toBe(false);
   expect(log.filter((s) => s.includes("pr.go_step"))).toHaveLength(1);
   expect(log.filter((s) => s.includes("pr.seen"))).toHaveLength(1);
+});
+
+test("the open reviewer results leave out a merged pull request of the same repository, and thousands of closed and merged pull requests cost next to nothing", () => {
+  const s = seed(), MANY = 12_000, w = openWriter(s.dbPath);
+  w.exec("BEGIN");
+  const addPull = w.prepare("INSERT INTO prs(repo,number,branch,author,is_draft,is_fork,created_at,gh_state,event_id) VALUES (?,?,?,?,0,0,?,?,(SELECT max(id) FROM events))");
+  const addResult = w.prepare("INSERT INTO verdicts(path,qid,name,stamp,repo,pr,verdict) VALUES (?,?,?,?,?,?,?)");
+  const pull = (repo: string, number: number, state: string) => addPull.run(repo, number, `b-${number}`, "human", "2026-12-01T00:00:00Z", state);
+  const result = (path: string, repo: string | null, number: number) => addResult.run(path, "q", "judge", "1", repo, number, "NO-GO");
+  pull("o/n", 501, "merged"); pull("o/n", 502, "merged"); pull("o/other", 502, "open"); pull("o/n", 503, "gone");
+  result("merged", "o/n", 501); result("merged, short name", "n", 501); result("merged, no name", null, 501); result("merged elsewhere", "o/third", 501);
+  result("open elsewhere", "o/n", 502); result("gone", "o/n", 503); result("unknown", "o/n", 504);
+  for (let i = 0; i < MANY; i++) {
+    pull("o/n", 10_000 + i, "gone"); result(`many-${i}`, "o/n", 50_000 + i);
+    pull("o/n", 30_000 + i, "merged"); result(`many-merged-${i}`, "o/n", 30_000 + i);
+  }
+  w.exec("COMMIT");
+  w.close();
+  const from = performance.now(), found = readDbFacts(s.env).verdicts!, took = performance.now() - from;
+  expect(found.length).toBe(MANY + 4);
+  expect(found.filter((v) => v.pr! < 1000).map((v) => `${v.repo}#${v.pr}`).sort()).toEqual(["o/n#502", "o/n#503", "o/n#504", "o/third#501"]);
+  expect(took).toBeLessThan(1_000);
 });

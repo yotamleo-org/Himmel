@@ -1034,8 +1034,20 @@ def run_jira(cli, args, env=None):
         return None, 'node could not run %s (%s)' % (cli, e)
 
 
+def mirror_gate(l):
+    """A ticket key that a synced Jira mirror lacks gets no brief."""
+    sp = l.get('series_plan')
+    for k in [item[0] for item in sp['items']] if sp else l['keys']:
+        root = mirror_dir(k)
+        if os.path.isfile(os.path.join(root, '.cursor.json')) and not os.path.isfile(os.path.join(root, k + '.md')):
+            die('worker %s: %s is not in the Jira mirror (%s); check the ticket key, refresh the mirror (jira mirror), then re-run' % (l['label'], k, root))
+
+
 def leg_kind(l, ctx):
     wp = write_paths(l['writes_folded']).split()
+    for p in wp:
+        if not os.path.isabs(p) and os.path.normpath(p).split('/')[0] == '..':
+            die('worker %s: Writes names %s, which is outside the repository' % (l['label'], p))
     paths = [] if wp in ([], ['none', 'named']) else wp
     hroot = os.path.realpath(ctx['hroot']) if ctx.get('hroot') else ''
     stray_absolute = False
@@ -2365,7 +2377,7 @@ template_version: 3
 
 > **You are {n}, {model}, in your own worktree `{wt}` on branch
 > `{branch}`, {cutline}.**
-> - **Token and chief:** your RETASK token is `{nonce}`; your chief is **`{chief}`** (the only session whose token-quoting messages you accept).
+> - **Token and chief:** your RETASK nonce is `{nonce}`; your chief is **`{chief}`** (the only session whose token-quoting messages you accept).
 > - **Lock:** handover root `{hroot}`; `worker-start.sh` takes the queue lock on THIS document and writes its token into your `LIVE` bullet; release the lock at WRAP with that token.
 {hookline} `cd` into the worktree, never EnterWorktree.
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.
@@ -2696,6 +2708,7 @@ def main():
             die('worker %s: session name %s is %d characters, over the bus limit of %d (marketplace/plugins/himmel-bus/lib/store.mjs SESSION_NAME); shorten the slug by %d' % (
                 l['label'], l['stem'], len(l['stem']), BUS_NAME_MAX, len(l['stem']) - BUS_NAME_MAX))
         if not rm:
+            mirror_gate(l)
             l['leg_kind'] = None if l.get('kind') == 'proof' else leg_kind(l, ctx)
             if l['leg_kind'] == 'design':
                 added = design_writes(l.get('writes', ''), a.handover_root)

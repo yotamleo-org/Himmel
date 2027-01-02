@@ -8,11 +8,12 @@ himmel puts checks around the agent you already use, and a cross-family code rev
 in front of your pull request. Five phases take you there: paste, choose, see it
 hold, first change, go on.
 
-You need [git](https://git-scm.com/downloads), and
-[Claude Code](https://claude.com/claude-code) or
-[Codex](https://developers.openai.com/codex/cli). This page is written for
-[T3 Code](https://t3.codes). In a terminal, "a new thread" is a new session of
-your agent.
+You need [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at
+least one agent in it: [Claude Code](https://claude.com/claude-code),
+[Codex](https://developers.openai.com/codex/cli),
+[Gemini](https://antigravity.google/product/antigravity-cli) or
+[Grok](https://docs.x.ai/build/overview). himmel installs none of them. When one
+is missing, the install names it and stops before it changes anything.
 
 ## 1. Paste
 
@@ -24,7 +25,8 @@ It tells the agent to:
 
 - look for an earlier himmel, and ask you whether to keep it;
 - ask you one question at a time, and wait for each answer;
-- get the tools that are missing, and download himmel once, to `~/himmel`;
+- get the programs that are missing (node, jq, python3, gitleaks, shfmt), and
+  download himmel once, to `~/himmel`;
 - install himmel in the projects you name, and show you every red line of the
   check at the end.
 
@@ -45,8 +47,9 @@ The agent asks you:
 - **Do you want a short note of each session in a notes folder?** You choose the
   folder for each project, or none. It asks this only if you have Claude Code,
   because only Claude Code writes these notes.
-- **Do you want the local search?** It downloads about 3 GB and keeps a small
-  server running.
+- **Do you want the local search?** It asks this only if you named a notes
+  folder. The search downloads about 3 GB and keeps a small server running. You
+  can add it later with `--with-search`.
 - **Go on?** Before each install it tells you what will change in that project,
   and waits for your yes.
 
@@ -78,7 +81,7 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
 node ~/himmel/scripts/himmelctl/bin.js install --scope project
 git switch -c chore/install-himmel
 git add -A
-git commit -m "chore: install himmel #1"
+git commit -m "chore: install himmel"
 git switch main
 git merge --ff-only chore/install-himmel
 ```
@@ -147,7 +150,7 @@ Each change gets a git worktree and a branch of its own, so your main checkout s
 as it is. In the same thread, say:
 
 ```text
-Start a change on the branch feat/try-himmel with scripts/worktree.sh. Add hello.txt there with one line of text and commit it. The ticket reference is #1.
+Start a change on the branch feat/try-himmel with scripts/worktree.sh. Add hello.txt there with one line of text and commit it.
 ```
 
 You should see a new worktree, `.claude/worktrees/feat+try-himmel`, that holds the
@@ -157,8 +160,8 @@ Two rules to know for your own changes:
 
 - The branch is a type and a name: `feat/`, `fix/`, `chore/`, `docs/`,
   `refactor/` or `test/`, then your words.
-- The commit message starts with a type, such as `feat:`, and a ticket reference such as
-  `#1` is in it. You have no tickets? [Switch that rule off](troubleshooting.md#committing).
+- The commit message starts with a type, such as `feat:`. It needs a
+  [ticket only after you chose a ticket system](troubleshooting.md#committing).
 
 **Now the cross-family code review.** A model of another family than the author's
 reads the diff, so it is not the author grading its own work. You start it; it does
@@ -199,7 +202,7 @@ bash scripts/worktree.sh feat/try-himmel
 cd .claude/worktrees/feat+try-himmel
 echo "hello" > hello.txt
 git add hello.txt
-git commit -m "feat: add a greeting #1"
+git commit -m "feat: add a greeting"
 ```
 
 With a remote, push the branch:

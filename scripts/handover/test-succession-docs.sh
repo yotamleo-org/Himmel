@@ -405,7 +405,6 @@ contains 'running-a-chief: the chain rotates to the successor itself' "$r12" 'ro
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'running-a-chief: gen runs before any hand relay' "$r12" 'Before any hand relay, run `worker-token.sh gen <doc>`'
 recovery="$(flat "$(printf '%s\n' "$running" | awk '/^\*\*A refused quote\.\*\*/ { f = 1 } f && /^[[:space:]]*$/ { exit } f')")"
-contains 'running-a-chief recovery: learned from WAKE silent-go' "$recovery" 'WAKE silent-go'
 contains 'running-a-chief recovery: lists the candidates with tokens' "$recovery" 'worker-token.sh tokens <doc>'
 contains 'running-a-chief recovery: one probe per generation' "$recovery" 'LIVE — PROBE <g> ok'
 contains 'running-a-chief recovery: records the answer with set' "$recovery" 'worker-token.sh set <doc> <g>'
@@ -443,9 +442,6 @@ if [ -z "$handmint" ]; then pass 'recovery pages: no hand-minted token for a wor
 livestate="$(flat "$(cat "$DOCS/handover/chief-sections/live-state.md")")"
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'live-state: chief.sh next writes @record for a worker with a usable record' "$livestate" 'the nonce `@record` when `worker-token.sh gen <doc>` reads `state=ok`'
-gorule="$(flat "$(awk '/^\*\*Many green PRs at once/ { f = 1 } f && /^[[:space:]]*$/ { exit } f' "$DOCS/handover/chief-sections/merges.md")")"
-contains 'merges: the go-batch and auto-go token rule asks the record first' "$gorule" "first the token record's (\`worker-token.sh current <doc>\`)"
-before 'merges: the record comes before the span and the brief' "$gorule" 'worker-token.sh current' 'first backticked value'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'preface: a probe quoting the current token is answered, any other ignored' "$(flat "$(cat "$PREFACE")")" 'A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.'
 

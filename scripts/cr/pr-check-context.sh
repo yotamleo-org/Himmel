@@ -29,10 +29,9 @@
 # HIMMEL_REPO fails the assignment and takes the else branch too (see the
 # Usage note below) - without it, `printenv HIMMEL_REPO` on an empty var
 # still exits 0, and the if-branch runs with himmel_repo="", collapsing to
-# `bash "/scripts/cr/pr-check-context.sh"`: under Git Bash on Windows that is
-# `C:\scripts\cr\pr-check-context.sh`, a location an ORDINARY user can create
-# without admin rights, and a file planted there would run AS THE TRUSTED
-# ENTRY POINT ahead of every check below. Do not remove the `| grep .`.
+# `bash "/scripts/cr/pr-check-context.sh"`: a file planted there would run AS
+# THE TRUSTED ENTRY POINT ahead of every check below. Do not remove the
+# `| grep .`.
 #
 # Everything the old fence's `if`/`elif`/`else` used to decide - unset vs
 # empty vs the himmel/adopter lane comparison - now happens INSIDE this
@@ -46,7 +45,7 @@
 # never re-derived from cwd or a repo-supplied file - and refuses (exit 2) if
 # it is unset OR EMPTY, naming the remedy. It then compares the cwd's
 # git-common-dir against `$HIMMEL_REPO/.git` by inode (`-ef`, so a trailing
-# slash / symlink / slash-style / Windows-casing difference cannot
+# slash / symlink difference cannot
 # misclassify it):
 #   - MATCH    -> anchor_lane=himmel.   himmel_dir = this cwd's own
 #     `--show-toplevel` (the branch/worktree, NOT the anchor) - deliberate:
@@ -205,11 +204,8 @@
 #   `if himmel_repo=$(printenv HIMMEL_REPO); then` branch was taken with
 #   `himmel_repo=""`, and `bash "$himmel_repo/scripts/cr/..."` collapsed to
 #   `bash "/scripts/cr/pr-check-context.sh"` - an absolute path with no
-#   leading directory. On a POSIX host with nothing at that path bash merely
-#   reported "No such file or directory", rc=127 - documented at the time as
-#   "fail-closed" - but under Git Bash on Windows that path resolves to
-#   `C:\scripts\cr\pr-check-context.sh`, a location an ORDINARY user can
-#   create without admin rights, and a file planted there would have
+#   leading directory. With nothing at that path bash merely reports "No such
+#   file or directory", rc=127, but a file planted there would have
 #   executed AS THE TRUSTED ENTRY POINT ahead of every check below. Do not
 #   remove the `| grep .` from the fence.
 #   This script's own check #1 below still guards every OTHER entry path (a
@@ -347,7 +343,7 @@ fi
 
 looks_like_absolute_path() {
     case "$1" in
-        /*|[A-Za-z]:[/\\]*) return 0 ;;
+        /*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -534,7 +530,7 @@ scripts/handover/resolve-active-item-report.sh scripts/handover/chief-kit/cr-dis
 scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh scripts/handover/take-back.sh scripts/handover/queue-lock.sh
 scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
-scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/hook-integrity.js scripts/hooks/hook-integrity-lock.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/record-hook-integrity.sh scripts/hooks/run-hook-with-bash.js scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs scripts/lanes/route.mjs scripts/models/model-data.mjs scripts/models/supported-models.json
+scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/hook-integrity.js scripts/hooks/hook-integrity-lock.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/record-hook-integrity.sh scripts/hooks/run-hook-with-bash.js scripts/lib/trust-paths.mjs scripts/lanes/git-clean.mjs scripts/lanes/route.mjs scripts/models/model-data.mjs scripts/models/supported-models.json
 scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktree.sh scripts/unlanded-work.sh scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
 scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
@@ -581,7 +577,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/handover/append-cr-findings.sh' ':(top)scripts/handover/append-cr-bugs.sh' ':(top)scripts/handover/bug.sh'
     ':(top)scripts/handover/merge-on-green.sh' ':(top)scripts/handover/take-back.sh' ':(top)scripts/handover/queue-lock.sh'
     ':(top)scripts/lanes/lib/claude-sessions.sh' ':(top)scripts/telegram/chief-census.sh'
-    ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh' ':(top)scripts/hooks/lib/hook-jq.sh' ':(top)scripts/hooks/hook-integrity.js' ':(top)scripts/hooks/hook-integrity-lock.sh' ':(top)scripts/hooks/lib/harness-tool-translate.js' ':(top)scripts/hooks/record-hook-integrity.sh' ':(top)scripts/hooks/run-hook-with-bash.js' ':(top)scripts/lanes/cloud-route.mjs' ':(top)scripts/lanes/git-clean.mjs' ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/model-data.mjs' ':(top)scripts/models/supported-models.json'
+    ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh' ':(top)scripts/hooks/lib/hook-jq.sh' ':(top)scripts/hooks/hook-integrity.js' ':(top)scripts/hooks/hook-integrity-lock.sh' ':(top)scripts/hooks/lib/harness-tool-translate.js' ':(top)scripts/hooks/record-hook-integrity.sh' ':(top)scripts/hooks/run-hook-with-bash.js' ':(top)scripts/lib/trust-paths.mjs' ':(top)scripts/lanes/git-clean.mjs' ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/model-data.mjs' ':(top)scripts/models/supported-models.json'
     ':(top)scripts/clean-garden.sh' ':(top)scripts/worktree.sh' ':(top)scripts/clean.sh' ':(top)scripts/_new-worktree.sh' ':(top)scripts/unlanded-work.sh' ':(top)scripts/setup/dedupe-plugin-installs.sh'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
     ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'

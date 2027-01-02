@@ -10,6 +10,8 @@ setup/footprint.md
 setup/profiles/README.md
 setup/new-machine.md
 setup/remote-setup.md
+setup/update.md
+setup/uninstall.md
 setup/updating.md
 setup/migrating.md
 daily-loop.md
@@ -41,6 +43,8 @@ system-design.md
 architecture.md
 internals/context-architecture.md
 glossary.md
+what-holds-for-your-agent.md
+every-guardrail.md
 internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md
@@ -66,7 +70,7 @@ tool-adoption/rubric.md
 tool-adoption/lane-adoption-playbook.md
 evals/README.md
 evals/review-panel.md
-release/v1.1.2-notes.md
+release/v1.1.3-pre.4-notes.md
 release/v1.0.0-notes.md
 release/versioning-scheme.md
 credits.md

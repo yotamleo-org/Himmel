@@ -112,9 +112,165 @@ git -C "$sb" init -q
 vault_takes() { printf '%s\n' "$1" > "$sb/sessions/2026/note.md" && git -C "$sb" add -A && (cd "$sb" && gitleaks git --pre-commit --staged --no-banner) >/dev/null 2>&1; }
 # shellcheck disable=SC2329  # without_secrets calls it
 gitleaks() { cat >/dev/null; return 1; }
-if [ "$(FINAL_TURN="" NOTE_VAULT="$sb" render_note "plain words" 2>/dev/null | grep -Fxc "plain words")" -ge 1 ]; then pass "a failed scan still saves the note"; else fail "a failed scan lost the note"; fi
-if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|plain words" ]; then pass "a failed scan is told by its exit code"; else fail "a failed scan looks like a clean one ($rc|$out)"; fi
+if note="$(FINAL_TURN="" NOTE_VAULT="$sb" render_note "plain words" 2>/dev/null)"; then fail "a failed scan still gives a note"; elif [ -z "$note" ]; then pass "a failed scan gives no note"; else fail "a failed scan lets the text through"; fi
+if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|" ]; then pass "a failed scan is told by its exit code"; else fail "a failed scan looks like a clean one ($rc|$out)"; fi
 unset -f gitleaks
+gone="(removed by the secret scan)"
+open="-----BEGIN RSA PRIVATE $(printf 'KEY')-----" close="-----END RSA PRIVATE $(printf 'KEY')-----"
+line() { printf 'Made%sUpExample%sNotAKey%sAAAABBBBCCCCDDDDEEEEFFFFGGGGHHHH' "$1" "$1" "$1"; }
+body="$(line 1)
+$(line 2)
+Sh0rtEnd=="
+# shellcheck disable=SC2329  # without_secrets calls it
+gitleaks() { cat >/dev/null; return 0; }
+hides() {
+    local got
+    got="$(printf '%s' "$2" | without_secrets "$sb")"
+    if [ "$got" = "$3" ]; then pass "private key: $1"; else fail "private key: $1 (got: ${got:0:400})"; fi
+}
+hides "cut off at the end" "before
+$open
+$body" "before
+$gone"
+hides "cut off inside a line, text follows" "before
+$open
+$(line 1)
+MIIEvQ
+
+## Next heading
+after" "before
+$gone
+
+## Next heading
+after"
+hides "with a header and without its end" "$open
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-128-CBC,00FF
+
+$body
+
+after" "$gone
+
+after"
+hides "cut off at the start" "before
+$body
+$close
+after" "before
+$gone
+after"
+hides "cut off inside the first line" "PRIVATE $(printf 'KEY')-----
+$body
+after" "$gone
+after"
+hides "cut off inside the last line" "$open
+$body
+-----END RSA PRI
+after" "$gone
+after"
+hides "only the first line" "before
+$open
+after" "before
+$gone
+after"
+hides "cut off after a few capitals" "$open
+ABCD
+after" "$gone
+after"
+hides "a long word after the first line stays" "$open
+Electroencephalography continues here." "$gone
+Electroencephalography continues here."
+hides "only the last line" "the line before
+$close
+after" "the line before
+$gone
+after"
+hides "in one line with written line breaks" "echo \"$open\\n$(line 1)\\n$(line 2)\\nSh0rt=\" > f
+after" "echo \"$gone\" > f
+after"
+hides "whole, with its middle left out" "before
+$open
+$(line 1)
+... $(line 2) ...
+$close
+after" "before
+$gone
+after"
+hides "two cut keys keep the text between them" "$open
+$body
+between
+$open
+$body" "$gone
+between
+$gone"
+words="$(awk 'BEGIN{for(i=0;i<4000;i++) print "an ordinary line of a long note"}')"
+hides "a long note after a cut key stays" "$open
+$body
+$words" "$gone
+$words"
+hides "a line of small letters is hidden" "$open
+abcdefghijklmnopqrstuvwx
+after" "$gone
+after"
+hides "capitals right behind the first line are hidden" "$open ABCDEFGHIJKLMNOPQRSTUVWX
+after" "$gone
+after"
+hides "a path after the first line stays" "grep -c '$open' /home/me/Documents/vault/notes/file.md
+grep -rn \"$open\" scripts/hooks/testdata/fixture.jsonl" "grep -c '$gone' /home/me/Documents/vault/notes/file.md
+grep -rn \"$gone\" scripts/hooks/testdata/fixture.jsonl"
+hides "the end of a here document stays" "cat <<EOF
+$open
+EOF
+after" "cat <<EOF
+$gone
+EOF
+after"
+hides "a short line right above the last line is hidden" "one
+Before
+$close
+two words
+Abcd
+$close
+abcd
+$close
+after" "one
+$gone
+two words
+$gone
+$gone
+after"
+hides "a word before a quoted last line stays" "see step2 \`$close\` there" "see step2 \`$gone\` there"
+hides "cut off at the start, in one line with written line breaks" "echo \"$(line 1)\\n$(line 2)\\nSh0rt=\\n$close\" > f" "echo \"$gone\" > f"
+hides "cut off at the start, line breaks turned into spaces" "before
+$(line 1) $(line 2) Sh0rt= $close" "before
+$gone"
+many="$(awk -v l="$(line 1)" 'BEGIN{for(i=0;i<3000;i++) print l}')"
+hides "many encoded lines far from a mark stay" "$words
+$many
+the words PRIVATE $(printf 'KEY') alone" "$words
+$many
+the words PRIVATE $(printf 'KEY') alone"
+token="$(awk 'BEGIN{for(i=0;i<50000;i++) printf "aB3dEfGhIjKlMnOpQrStUvWxYz0123456789aB3dEfGhIjKlMnOpQrStUvWx"}')"
+hides "one very long encoded line stays" "$token
+the words PRIVATE $(printf 'KEY') alone" "$token
+the words PRIVATE $(printf 'KEY') alone"
+words="$(awk 'BEGIN{for(i=0;i<170000;i++) print "an ordinary line of a long note"}')"
+hides "a very long text after a cut key stays" "$open
+$body
+$words" "$gone
+$words"
+hides "words about it stay" "The PRIVATE $(printf 'KEY') of host2 is safe." "The PRIVATE $(printf 'KEY') of host2 is safe."
+note="$(FINAL_TURN="" KEPT_COMMANDS="cat > f <<X
+$open
+$(line 1)" render_note "Before.
+$open
+$body")"
+if printf '%s\n' "$note" | grep -Eq 'PRIVATE|Example|Sh0rt'; then fail "private key: a part of it reached the note"; else pass "private key: no section of a note holds a part of it"; fi
+if printf '%s\n' "$note" | grep -Fxq '> Before.' && printf '%s\n' "$note" | grep -Fxq "> $gone" && [ "$(printf '%s\n' "$note" | grep -Fxc '```')" = 1 ]; then pass "private key: the rest of the note stays"; else fail "private key: the rest of the note was changed"; fi
+unset -f gitleaks
+# shellcheck disable=SC2329  # without_secrets calls it
+jq() { return 127; }
+if out="$(printf '%s\n' "$open" "$body" | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "4|$gone" ]; then pass "private key: when it cannot be hidden the text is left out as a whole"; else fail "private key: came through when it could not be hidden ($rc)"; fi
+unset -f jq
 if ! command -v gitleaks >/dev/null 2>&1; then
     echo "SKIP: no gitleaks here, so the rows for the secret scan did not run"
 else

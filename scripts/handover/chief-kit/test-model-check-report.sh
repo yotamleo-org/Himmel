@@ -220,7 +220,7 @@ checks = [
     ('changed reachable runner tree refuses before execution', {'STATECHART': str(mutated / 'statechart')}, lambda x: refused(x, 'statechart tree sha256 mismatch'), ('[ "$runner_sha" = "$approved_tree" ] || error', ': || error')),
     ('identical-byte compiler symlink refuses before execution', {'STATECHART': str(linked / 'statechart')}, lambda x: refused(x, 'symlink in compiler tree'), ('    if p.is_symlink():\n        raise SystemExit(f\'symlink in compiler tree: {p}\')', '    if False:\n        raise SystemExit(f\'symlink in compiler tree: {p}\')')),
     ('unknown report exits incomplete', {'SCENARIO': 'unknown'}, lambda x: x[0].returncode == 2 and x[2] is not None and x[2].read_text().startswith('Model checking is incomplete;'), ("elif re.search(r'^## Rules that hold$', text, re.M):", 'elif True:')),
-    ('every JVM has hard time and heap limits', {}, lambda x: bounded(x, '-k 5s 60s /usr/bin/true -Xmx512m -XX:ActiveProcessorCount=2'), ('-k 5s 60s %q -Xmx512m', '%q -Xmx512m')),
+    ('every JVM has hard time and heap limits', {}, lambda x: bounded(x, f'-k 5s 60s {pathlib.Path("/usr/bin/true").resolve()} -Xmx512m -XX:ActiveProcessorCount=2'), ('-k 5s 60s %q -Xmx512m', '%q -Xmx512m')),
     ('whole compiler has hard timeout', {}, lambda x: bounded(x, '-k 10s 300s '), ('timeout -k 10s 300s "$runner"', '"$runner"')),
     ('failed runner cannot leave a clean report', {'SCENARIO': 'failed-runner'}, incomplete, ('if [ "$rc" -gt 1 ] || [ ! -s "$run/output/report.md" ]; then', 'if false; then')),
     ('missing runner report is explicitly incomplete', {'SCENARIO': 'no-report'}, incomplete, ('if [ "$rc" -gt 1 ] || [ ! -s "$run/output/report.md" ]; then', 'if false; then')),

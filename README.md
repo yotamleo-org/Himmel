@@ -182,8 +182,8 @@ Full methodology and failure taxonomy live in
 ## Quickstart
 
 Try the guards, branch worktree flow, and local UI in a throwaway folder before
-adding himmel to a real repo. The install downloads about 3 GB for local search;
-add `--without-search` to leave that out. Uninstall takes himmel's wiring out again and
+adding himmel to a real repo. Local search is not part of it; add
+`--with-search` to set it up too, a download of about 3 GB. Uninstall takes himmel's wiring out again and
 keeps the search tool and your settings ([what stays](docs/setup/updating.md#undo)).
 
 **Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
@@ -222,7 +222,7 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
+No issue tracker? Then no commit has to name a ticket. A
 project install copies the `/handover-resume` command and the script that sets
 where cross-session notes live: run
 `bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project. Until you

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# snyk-scan-cadence.sh: weekly station run of snyk-scan.sh (run | arm | disarm | status); OFF until armed, alerts via cadence-alert.sh.
-# Usage: snyk-scan-cadence.sh run [--repo <path>]; arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]; status; disarm [--dry-run].
+# snyk-scan-cadence.sh: weekly or nightly station run of snyk-scan.sh (run | arm | disarm | status); OFF until armed, alerts via cadence-alert.sh.
+# Usage: snyk-scan-cadence.sh run [--repo <path>] [--nightly 0-6]; arm [--nightly] [--day 0-6] [--time HH:MM] [--force] [--dry-run]; status; disarm [--dry-run].
 # Exit: run 0 clean, 1 High/Critical or failed scan, 64 usage. Platform: cron (Linux).
 set -uo pipefail
 
@@ -8,6 +8,7 @@ TASK_NAME="HIMMEL-SnykScan"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ALERT="$SCRIPT_DIR/../luna/cadence-alert.sh"
 SCAN="${SNYKCAD_SCAN:-$SCRIPT_DIR/snyk-scan.sh}"
+AUDIT="${SNYKCAD_AUDIT:-$SCRIPT_DIR/security-audit-cadence.sh}"
 STATE_DIR="${SNYK_SCAN_STATE_DIR:-${HOME:-}/.himmel/state/snyk-scan}"
 CRONTAB_BIN="${SNYKCAD_CRONTAB:-crontab}"
 RUNNER_DIR="${SNYKCAD_RUNNER_DIR:-${HOME:-}/.claude/snyk-scan-cadence}"
@@ -26,21 +27,32 @@ resolve_primary() {
 }
 
 cmd_run() {
-    local repo="" out rc
+    local repo="" nightly="" out rc args=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo)
                 [ $# -ge 2 ] || { echo "ERR snyk-scan-cadence: --repo needs a value" >&2; return 64; }
                 repo="$2"; shift 2 ;;
+            --nightly)
+                [[ "${2:-}" =~ ^[0-6]$ ]] || { echo "ERR snyk-scan-cadence: --nightly needs the weekday of the package part, 0-6" >&2; return 64; }
+                nightly="$2"; shift 2 ;;
             *) echo "ERR snyk-scan-cadence: unknown arg: $1" >&2; return 64 ;;
         esac
     done
     [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR snyk-scan-cadence: cannot resolve the repo" >&2; return 64; }
     mkdir -p "$STATE_DIR" || return 2
     out="$STATE_DIR/last-run.log"
-    bash "$SCAN" --repo "$repo" > "$out" 2>&1
+    if [ -n "$nightly" ] && [ "$(date +%w)" != "$nightly" ]; then args=(--code-only); fi
+    bash "$SCAN" --repo "$repo" ${args[@]+"${args[@]}"} > "$out" 2>&1
     rc=$?
     cat "$out"
+    if [ -n "$nightly" ] && [ "$rc" -le 1 ]; then
+        bash "$ALERT" clear snyk-scan
+        bash "$AUDIT" run --repo "$repo" > "$STATE_DIR/last-audit.log" 2>&1 && { cat "$STATE_DIR/last-audit.log"; return 0; }
+        cat "$STATE_DIR/last-audit.log"
+        bash "$ALERT" fail snyk-scan audit-failed "$STATE_DIR/last-audit.log"
+        return 1
+    fi
     case "$rc" in
         0) bash "$ALERT" clear snyk-scan; return 0 ;;
         1) bash "$ALERT" fail snyk-scan high-findings "$out" "the scan found high or critical findings" "read the scan log and decide which one to fix"; return 1 ;;
@@ -67,13 +79,14 @@ arm_edit() {
 disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
 
 cmd_arm() {
-    local day=1 time="06:30" force=0 dry=0 root runner bash_bin entry
+    local day=1 time="06:30" force=0 dry=0 nightly=0 when="weekly day" root runner bash_bin entry
     while [ $# -gt 0 ]; do
         case "$1" in
             --day|--time)
                 [ $# -ge 2 ] || { echo "ERR snyk-scan-cadence: $1 needs a value" >&2; return 1; }
                 case "$1" in --day) day="$2" ;; --time) time="$2" ;; esac
                 shift 2 ;;
+            --nightly) nightly=1; shift ;;
             --force) force=1; shift ;;
             --dry-run) dry=1; shift ;;
             *) echo "ERR snyk-scan-cadence: unknown arg: $1" >&2; return 1 ;;
@@ -92,6 +105,7 @@ cmd_arm() {
     fi
     runner="$RUNNER_DIR/snyk-scan-cadence.sh"
     entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
+    if [ "$nightly" -eq 1 ]; then entry="${entry/"* * $day "/"* * * "}"; when="nightly, packages on day"; fi
     if [ "$dry" -eq 1 ]; then
         echo "DRY snyk-scan-cadence: would write $runner and install: $entry"
         return 0
@@ -107,12 +121,13 @@ cmd_arm() {
         fi
         printf 'log=%q\n' "$RUNNER_DIR/snyk-scan-cadence.log"
         printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
-        printf '%q %q run --repo %q >> "$log" 2>&1\n' \
-            "$bash_bin" "$root/scripts/security/snyk-scan-cadence.sh" "$root"
+        printf '%q %q run --repo %q' "$bash_bin" "$root/scripts/security/snyk-scan-cadence.sh" "$root"
+        [ "$nightly" -eq 0 ] || printf ' --nightly %q' "$day"
+        printf ' >> "$log" 2>&1\n'
     } > "$runner" || { echo "ERR snyk-scan-cadence: cannot write the runner $runner" >&2; return 4; }
     chmod +x "$runner" || { echo "ERR snyk-scan-cadence: cannot chmod the runner $runner" >&2; return 4; }
     crontab_locked_rmw "$CRONTAB_BIN" arm_edit || return $?
-    echo "snyk-scan-cadence ARMED: weekly day $day $time — $runner (status: bash scripts/security/snyk-scan-cadence.sh status)"
+    echo "snyk-scan-cadence ARMED: $when $day $time — $runner (status: bash scripts/security/snyk-scan-cadence.sh status)"
 }
 
 cmd_status() {

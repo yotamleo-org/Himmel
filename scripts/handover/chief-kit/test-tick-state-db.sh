@@ -61,8 +61,16 @@ HAVE_BASE=0
 if git -C "${TK_GIT_REPO:-$SRC}" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
     git -C "${TK_GIT_REPO:-$SRC}" archive "$BASE_SHA" scripts | tar -x -C "$BASE" && HAVE_BASE=1
 fi
+edit_pinned_copy_like_tick() {
+    sed -e '871s/"CLOUD", //; 871s/, "DESIGN")/)/' -e '451,459d' -e '2211s/ newest=""$/ newest="" last/' -e '2218s/\(.*"\$newest" \]\)/\1 \&\& [ -r "$newest" ]/' \
+        -e '2219s/^    \(grep .* tail -n 1\) .*/    last="$(\1)" || return 1/' -e "2219a\\    [[ \$last == *'\"type\":\"continued-in\"'* ]]" \
+        -e '2344s/FINDING) \(worker_[^|]*[^ |]\) | \(grep .* owes.\) .*/FINDING) hold_bullet="$(\1)" \&\& \2 <<< "$hold_bullet" \&\& hold_age=1 ;;/' \
+        -e '2357,2359s/printf [^|]* | \(grep .*["'\'']\)/\1 <<< "$newest_bullet"/' -e '2358,2359s/  # pipefail-ok: .*//' \
+        -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' "$1"
+}
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
+    edit_pinned_copy_like_tick "$BASE_SUT" > "$BASE_SUT.edited" && cat "$BASE_SUT.edited" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no edits"; exit 1; }
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
@@ -324,7 +332,7 @@ close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither i
 (wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
-no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
+no live worker or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
@@ -579,30 +587,23 @@ tk8_lock_blocks() {
     local SCR="$1"
     mkdir -p "$SCR"
     cat > "$SCR/tk8-pool14.new" <<'LOCK'
-it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
-lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown.
+lock-failed=ci-guardrail:<lock call exit> names the alert queue
 this tick skipped because its lock call failed; a lock another run holds stays silent.
 LOCK
-    printf '%s\n' "it reuses the existing sweep's dirty/locked/in-use gates without new removal logic." > "$SCR/tk8-pool14.old"
+    cat > "$SCR/tk8-pool14.old" <<'LOCK'
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
+runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
+it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
+LOCK
     cat > "$SCR/tk8-pool15.new" <<'LOCK'
 lock_failed=""
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
+
+wto_summary=0
 LOCK
-    cat > "$SCR/tk8-pool15.old" <<'LOCK'
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
-LOCK
-    cat > "$SCR/tk8-pool16.new" <<'LOCK'
-        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-LOCK
-    cat > "$SCR/tk8-pool16.old" <<'LOCK'
-        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-LOCK
-    cat > "$SCR/tk8-pool17.new" <<'LOCK'
-    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
-LOCK
-    cat > "$SCR/tk8-pool17.old" <<'LOCK'
-    ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
-LOCK
+    sed -n '/^if .*REPO\/scripts\/worktree\.sh" \]; then$/,/^wto_summary=0$/p' "$BASE_SUT" > "$SCR/tk8-pool15.old"
+    printf '%s\n' 'skips this read, queue latency (ciq=)' > "$SCR/tk8-pool16.new"
+    printf '%s\n' 'skips this read, the hourly prune below, queue latency (ciq=)' > "$SCR/tk8-pool16.old"
     cat > "$SCR/tk8-pool18.new" <<'LOCK'
 ciguard_rc=1
 if [ -n "$ciguard_base" ]; then
@@ -823,7 +824,7 @@ for n in map(str, range(19, 23)):
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
-for n in map(str, range(14, 25)):
+for n in map(str, (*range(14, 17), *range(18, 25))):
     new, old = (open(sys.argv[4] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
@@ -1029,7 +1030,7 @@ obs_run() {
     local m0 doc="$DOC"
     read -r m0 _ </proc/uptime
     bash "$OBSERVE_REAL" --repo-dir "$W/repo" --read-ok 1 --limit 200 --tick-elapsed 0 --mono0 "$m0" --doc "$doc" --grace 10 \
-        --tick-unowned none --owner-keys " " --cloud-tsv "$W/none.tsv" "$@" < "${OBS_ROWS:-$W/rows.tsv}"
+        --tick-unowned none --owner-keys " " "$@" < "${OBS_ROWS:-$W/rows.tsv}"
 }
 skips_are() { [ "$(skip_total)" = "$1" ]; }
 no_obs_left() { [ "$(spool_n '\.obs$')" = 0 ]; }

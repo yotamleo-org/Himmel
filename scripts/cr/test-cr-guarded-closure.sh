@@ -13,7 +13,7 @@
 #   seeds = every <himmel_dir>/scripts/... target named in the runbook twins
 #           + every non-test script at the top of scripts/cr/;
 #   edges = source/exec sites (`.`, source, bash, sh, node, bun, tsx, deno,
-#           python, python3, pwsh, exec) and direct script calls in command
+#           python, python3, exec) and direct script calls in command
 #           position ("$DIR/x.sh" ...) and script paths stored in a variable
 #           (X="$DIR/x.sh", ${X:-$DIR/x.sh}, an env prefix) on non-comment
 #           lines, plus relative JS require/import, static or dynamic;
@@ -52,7 +52,7 @@ raw_edges() {
   local f="$1" dir raw tail target cand sibling
   dir="$(dirname "$f")"
   {
-    grep -E '(^|[;&|({[:space:]])(\.|source|bash|sh|node|bun|tsx|deno|python|python3|pwsh|exec)[[:space:]]' "$ROOT/$f" 2>/dev/null \
+    grep -E '(^|[;&|({[:space:]])(\.|source|bash|sh|node|bun|tsx|deno|python|python3|exec)[[:space:]]' "$ROOT/$f" 2>/dev/null \
       | grep -vE '^[[:space:]]*#' | grep -oE "$PATH_RE"
     grep -vE '^[[:space:]]*#' "$ROOT/$f" 2>/dev/null | grep -oE "$CMD_RE" | grep -oE "$PATH_RE"
     grep -vE '^[[:space:]]*#' "$ROOT/$f" 2>/dev/null | grep -E "$ASSIGN_RE" | grep -oE "$PATH_RE"
@@ -128,6 +128,7 @@ scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.s
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
 scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
+scripts/cr/shellcheck-away.sh -> scripts/vm/boat/boat-pool.sh x1
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x1
@@ -249,18 +250,17 @@ got="$(ROOT="$fx" edges scripts/cr/assigner.sh | tr '\n' ' ')"
 check "$got" "scripts/lib/g.sh tools/f.sh tools/h.sh " "edges() sees script paths stored in a variable (default, env prefix, assignment)"
 check "$(ROOT="$fx" edges scripts/cr/importer.js)" "scripts/cr/helper.ts" "edges() resolves an extensionless relative import"
 mkdir -p "$fx/scripts/telegram"
-for n in r1 r2 r3 r4 r5 r6 dyn; do : > "$fx/scripts/telegram/$n.ts"; done
+for n in r1 r2 r3 r4 r6 dyn; do : > "$fx/scripts/telegram/$n.ts"; done
 cat > "$fx/scripts/lib/runner.sh" <<'EOF'
 $tmo bun "$LIB/../telegram/r1.ts" reply "$chat"
 tsx "$LIB/../telegram/r2.ts"
 deno run "$LIB/../telegram/r3.ts"
 python "$LIB/../telegram/r4.ts"
-pwsh -File "$LIB/../telegram/r5.ts"
 if true; then "$LIB/../telegram/r6.ts"; fi
 EOF
 printf 'const { f } = await import("./dyn");\n' > "$fx/scripts/telegram/importer.ts"
 got="$(ROOT="$fx" edges scripts/lib/runner.sh | tr '\n' ' ')"
-check "$got" "scripts/telegram/r1.ts scripts/telegram/r2.ts scripts/telegram/r3.ts scripts/telegram/r4.ts scripts/telegram/r5.ts scripts/telegram/r6.ts " "edges() sees bun/tsx/deno/python/pwsh runners and a direct .ts call"
+check "$got" "scripts/telegram/r1.ts scripts/telegram/r2.ts scripts/telegram/r3.ts scripts/telegram/r4.ts scripts/telegram/r6.ts " "edges() sees bun/tsx/deno/python runners and a direct .ts call"
 check "$(ROOT="$fx" edges scripts/telegram/importer.ts)" "scripts/telegram/dyn.ts" "edges() sees a dynamic import()"
 mkdir -p "$fx/scripts/jira/src/release" "$fx/scripts/jira/src/commands"
 for n in release/one.ts release/two.ts release/both.ts release/both.js commands/three.ts commands/index.ts; do : > "$fx/scripts/jira/src/$n"; done
@@ -341,6 +341,8 @@ done <<'EOF'
 2 scripts/station-ops/gcp-worker.sh
 1 scripts/qa/qa-model-replay.mjs
 EOF
+# shellcheck disable=SC2016
+check "$(grep -cF '"$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh"' "$DIR/shellcheck-away.sh") $(grep -cF boat-pool.sh "$DIR/shellcheck-away.sh")" "1 1" "shellcheck-away names boat-pool only through the anchor"
 # shellcheck disable=SC2016
 keeper="$(grep -F 'scripts/qa/qa-model-replay.mjs' "$DIR/pr-check-offbox-keeper.sh")"
 # shellcheck disable=SC2016

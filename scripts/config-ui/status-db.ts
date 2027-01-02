@@ -30,8 +30,10 @@ export type DbFacts = {
   headSince?: Map<string, string>;
   headSeen?: Map<string, string>;
   verdicts?: { repo: string | null; pr: number | null; branch: string | null; head: string | null; qid?: string | null; name?: string | null; role?: string | null; verdict: "GO" | "NO-GO"; cause: string | null; at: string | null }[];
+  gates?: GateAnswer[];
   record?: DbRecord;
 };
+export type GateAnswer = { gate: string; repo: string; failed: boolean; seconds: number };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
 /** The events of one ticket or pull request, the newest first. */
 export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
@@ -103,9 +105,9 @@ function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
       AND coalesce(model, '') NOT IN ('auto-go', 'chief-delta-noop')
       AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
       AND (pr IS NOT NULL OR (head IS NOT NULL AND head <> '') OR (branch IS NOT NULL AND branch <> ''))
-      AND NOT (pr IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'open')
-        AND EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'merged'
-          AND (verdicts.repo IS NULL OR lower(p.repo) = lower(verdicts.repo) OR lower(p.repo) LIKE '%/' || lower(verdicts.repo))))
+      AND NOT (pr IS NOT NULL AND pr IN (SELECT number FROM prs WHERE gh_state = 'merged') AND pr NOT IN (SELECT number FROM prs WHERE gh_state = 'open')
+        AND (repo IS NULL OR pr || ' ' || lower(repo) IN (SELECT number || ' ' || lower(repo) FROM prs WHERE gh_state = 'merged'
+          UNION SELECT number || ' ' || lower(substr(repo, instr(repo, '/') + 1)) FROM prs WHERE gh_state = 'merged')))
       AND NOT (pr IS NULL AND (head IS NULL OR head = '') AND branch IS NOT NULL
         AND EXISTS (SELECT 1 FROM tickets t WHERE t.key = verdicts.branch AND t.state = 'wrapped')
         AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.branch = verdicts.branch AND p.gh_state = 'open'))
@@ -116,6 +118,13 @@ function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
       role: String(v.path ?? "").startsWith("t3:") ? "judge" : null,
       verdict: v.verdict, cause: v.cause ?? null, at: v.written_at ?? null,
     }));
+}
+
+function gateAnswers(db: Db): GateAnswer[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+  return db.prepare(`SELECT json_extract(body,'$.gate') AS gate, json_extract(body,'$.repo') AS repo, json_extract(body,'$.seconds') AS seconds, state FROM rows
+    WHERE type = 'gate' AND state IN ('yes','no') AND julianday(changed) > julianday('now','-7 days')`).all()
+    .map((r) => ({ gate: r.gate, repo: r.repo, failed: r.state === "no", seconds: r.seconds }));
 }
 
 const seenAt = (seen: string, obsLo: unknown) =>
@@ -148,6 +157,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       headSince: new Map(seenRows.map((e) => [e.subject, e.since])),
       headSeen: new Map(seenRows.map((e) => [e.subject, seenAt(e.seen, e.obs_lo)])),
       verdicts: openVerdicts(db),
+      gates: gateAnswers(db),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {

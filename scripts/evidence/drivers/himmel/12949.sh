@@ -80,7 +80,7 @@ waiter() {
     printf '{"ts":%s,"cadence_s":60,"repos":["acme/app"]}\n' "$(date +%s)" > "$d/pp/heartbeat.json"
     local pp_state="$d/pp/state.json"
     printf '{"v":1,"open":{"acme/app":%s}}\n' "$open" > "$pp_state"
-    env -u HIMMEL_FLAG_AUTO_GO -u HIMMEL_CP_TOKEN_FILE \
+    env -u HIMMEL_CP_TOKEN_FILE \
         CHIEF_WAIT_TICK="$W/tick.sh" CHIEF_WAIT_USAGE="$W/bank.sh" CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
         CHIEF_WAIT_DISPATCH="$W/no-dispatch.sh" CHIEF_WAIT_BUDGET="$W/no-op.sh" WAIT_SWEEP_CMD="$W/no-op.sh" WAIT_FOCUS_CMD="$W/no-op.sh" \
         CHIEF_WAIT_PAGE_CMD="$W/no-op.sh" CHIEF_WAIT_PAGE_TIMEOUT=2 HIMMEL_DENIAL_ACK_DIR="$d/acks" HIMMEL_CONFIG_DIR="$d/no-conf" \

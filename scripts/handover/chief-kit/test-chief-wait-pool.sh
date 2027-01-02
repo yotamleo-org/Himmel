@@ -321,13 +321,13 @@ EOF
 cat "$STUB/okcap.line"
 EOF
     export CHIEF_WAIT_TICK="$STUB/okcap-tick.sh" HOUSEKEEPING_DIGEST_SECS=900
-    printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
+    printf '# disposition '"$KP"'-16 proof missing: needs slicing\n' > "$STUB/dispositions"
     I="$(new_inbox poolhk)"
     looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk1.out" 2>/dev/null; digest_rc=$?
     check '(8197) the first sight of an unresolved pool at capacity=ok rides the next wake, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk1.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
     looks 6 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk2.out" 2>/dev/null; digest_rc=$?
     check '(8197) an unchanged unresolved pool does not wake again, it joins the digest' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"
-    printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n# disposition '"$KP"'-17 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
+    printf '# disposition '"$KP"'-16 proof missing: needs slicing\n# disposition '"$KP"'-17 proof missing: needs slicing\n' > "$STUB/dispositions"
     looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a changed unresolved set at capacity=ok replaces the queued line, no wake' '124:0:1:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk3.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping"):$(grep -c "$KP-17" "$I.wait.housekeeping")"
     CHIEF_WAIT_ARM_SEC=603 looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk4.out" 2>/dev/null; digest_rc=$?
@@ -352,7 +352,7 @@ EOF
     unset CHIEF_WAIT_UNOWNED_REWAKE_MIN
 
     sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/okcap.line"
-    printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
+    printf '# disposition '"$KP"'-16 proof missing: needs slicing\n' > "$STUB/dispositions"
     I="$(new_inbox poolcap)"
     looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap1.out" 2>/dev/null
     looks 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap2.out" 2>/dev/null; digest_rc=$?
@@ -378,7 +378,7 @@ EOF
     : > "$STUB/dispositions"
     looks 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret2.out" 2>/dev/null; digest_rc=$?
     check '(8197) a resolved pool clears the digest signature' '124:yes:124:no' "$setup_rc:$setup_sig:$digest_rc:$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
-    printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
+    printf '# disposition '"$KP"'-16 proof missing: needs slicing\n' > "$STUB/dispositions"
     looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a returning unresolved set at capacity=ok is queued again, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolret3.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
     rm -f "$STUB/dispositions"
@@ -509,7 +509,7 @@ rm -f "$STUB/pool.rows"
 for n in $(seq 1 56); do
     case "$n" in
         1[0-5]|[1-9]) reason="collision scripts/lib/held$n.sh held by worker N$n" ;;
-        1[6-9]|2[0-5]) reason='classification BLOCKED: needs slicing' ;;
+        1[6-9]|2[0-5]) reason='proof missing: needs slicing' ;;
         2[6-8]) reason='residual-depth 1' ;;
         29|30) reason='blocker '"$KP"'-999 (In Progress, live)' ;;
         31|32) reason='label operator-decision' ;;
@@ -524,7 +524,7 @@ printf '# chief\n\n## Live state\n\n## Results\n' > "$WORK/replay-chief.md"
 I="$(new_inbox replay)"
 looks 12 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replay1.out" 2>/dev/null; rc=$?
 check '(replay) undispositioned tickets wake pool-unresolved' 1 "$(grep -c '^WAKE pool-unresolved .*pool=56/4/21/35' "$WORK/replay1.out")"
-check '(replay) BLOCKED keys are named by class' 1 "$(grep -c "^# pool-unresolved classification $KP-16 " "$WORK/replay1.out")"
+check '(replay) refused keys are named by class' 1 "$(grep -c "^# pool-unresolved proof $KP-16 " "$WORK/replay1.out")"
 check '(replay) listed but undispatched keys remain unresolved' 1 "$(grep -c "^# pool-unresolved listed $KP-35 " "$WORK/replay1.out")"
 arm "$I" "$WORK/replay2.out" 4
 check '(replay) an unchanged unresolved set joins the digest on the bounded cadence, no wake (8197)' 0:1 "$(grep -c '^WAKE ' "$WORK/replay2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"
@@ -546,14 +546,14 @@ check '(replay) a fully dispositioned pool also stays quiet when underfilled' 12
 
 : > "$STUB/tick.fail"
 printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-16 question operator decision 268\n\n## Results\n' > "$WORK/tf-chief.md"
-printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n# disposition '"$KP"'-77 listed LOCAL\n' > "$STUB/dispositions"
+printf '# disposition '"$KP"'-16 proof missing: needs slicing\n# disposition '"$KP"'-77 listed LOCAL\n' > "$STUB/dispositions"
 I="$(new_inbox tickfail)"
 looks 8 bash "$WAIT" "$I" --doc "$WORK/tf-chief.md" --workers N1.md > "$WORK/tickfail.out" 2>/dev/null; rc=$?
 check '(tf) a failing tick sample with an unresolved pool still wakes (rc 0)' 0 "$rc"
 check '(tf) the wake is pool-unresolved and says the tick failed' 1 "$(grep -c '^WAKE pool-unresolved capacity=? ' "$WORK/tickfail.out")"
 check '(tf) the failure stands in for the tick line' 'tick-fail samples=1 step=tick-exit:1' "$(sed -n 2p "$WORK/tickfail.out")"
 check '(tf) the wake names the unresolved key' 1 "$(grep -c "^# pool-unresolved listed $KP-77 " "$WORK/tickfail.out")"
-printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
+printf '# disposition '"$KP"'-16 proof missing: needs slicing\n' > "$STUB/dispositions"
 I="$(new_inbox tickfailquiet)"
 looks 4 bash "$WAIT" "$I" --doc "$WORK/tf-chief.md" --workers N1.md > "$WORK/tickfailquiet.out" 2>/dev/null; rc=$?
 check '(tf) a failing tick with a dispositioned pool stays quiet' 124 "$rc"
@@ -628,15 +628,13 @@ mk $KP-1 '["ps3-blocker"]' "pool head" "Edit scripts/lib/alpha.sh only."
 mk $KP-2 '[]' "plain current version" "Edit scripts/lib/beta.sh only."
 printf 'v1.0.1\tfalse\t\n' > "$WORK/mirror/HIMMEL.versions.tsv"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/gh"
-# shellcheck disable=SC2016  # the stub body is literal text, expanded when the stub runs
-printf '#!/usr/bin/env bash\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$WORK/classify"
-chmod +x "$WORK/gh" "$WORK/classify"
+chmod +x "$WORK/gh"
 printf '{"schema":1,"workers":[]}\n' > "$WORK/fleet.json"
 printf '# chief\n\n## Live state\n\n- priority: \n' > "$WORK/chief.md"
-export NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify"
+export NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh"
 export TICKET_STATUS_STATE_DIR="$WORK/ts-none" HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger-none.jsonl"
 export CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh"
-hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" </dev/null 2>/dev/null)"
+hand="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rpreal)"
 looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/rpreal.out" 2>/dev/null; rc=$?
 check "(rp-real) the real dispatcher's pool wakes the waiter (rc 0)" "0" "$rc"
@@ -647,7 +645,7 @@ check "(rp-real) the wake block carries the drop summary once (a declared releas
 mk $KP-3 '["ps3-blocker"]' "second pool head" "Edit scripts/lib/gamma.sh only."
 printf '# worker\n' > "$WORK/${KP}-1-held-worker.md"
 printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-held-worker.md" > "$WORK/fleet-held.json"
-hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" </dev/null 2>/dev/null)"
+hand="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rplegs)"
 looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" > "$WORK/rplegs.out" 2>/dev/null; rc=$?
 check "(rp-workers) the hand run keeps the held worker's ticket out of the pool" "0" "$(printf '%s\n' "$hand" | grep -c "$KP-1	")"
@@ -660,14 +658,14 @@ cat > "$WPD/dispatch-log.sh" <<EOF
 printf '%s\n' "\$*" >> "$WPLOG"
 exec bash "$HERE/next-dispatchable.sh" "\$@"
 EOF
-wp_rows() { printf '%s\n' "$1" | grep -cE "^(LOCAL|LOCAL\\?|CLOUD|SERIES|RESUME|NEXT-TIER|STACKABLE)${TAB}" || true; }
+wp_rows() { printf '%s\n' "$1" | grep -cE "^(LOCAL|LOCAL\\?|SERIES|RESUME|NEXT-TIER|STACKABLE)${TAB}" || true; }
 WPOWN="$WPD/HIMMEL-nextleg-2026-11-18A-wp.fleet.json"
 WPSIB="$WPD/HIMMEL-nextleg-2026-11-17A-wp.fleet.json"
 printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-held-worker.md" > "$WPOWN"
 printf 'not json\n' > "$WPSIB"
 WP_LINE="# owner unknown: the chief on HIMMEL-nextleg-2026-11-17A-wp (manifest HIMMEL-nextleg-2026-11-17A-wp.fleet.json unreadable)"
 : > "$WPLOG"
-hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WPOWN" </dev/null 2>/dev/null)"
+hand="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WPOWN" </dev/null 2>/dev/null)"
 I="$(new_inbox wp1a)"
 CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp1a.out" 2>/dev/null; rc=$?
 : > "$WPD/wp1a.log"; cp "$WPLOG" "$WPD/wp1a.log"
@@ -681,7 +679,7 @@ check "9335 WP1.a: the pool in the wake block equals a hand run of pass 1's flag
 for wp_kind in missing unreadable; do
     if [ "$wp_kind" = missing ]; then wp_man="$WPD/no-such-wp.fleet.json"; else wp_man="$WPD/bad-wp.fleet.json"; printf 'not json\n' > "$wp_man"; fi
     wp_id=WP1.b; [ "$wp_kind" = missing ] || wp_id=WP1.c
-    wp_p1="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$wp_man" </dev/null 2>/dev/null)"
+    wp_p1="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$wp_man" </dev/null 2>/dev/null)"
     wp_p2="$(bash "$HERE/next-dispatchable.sh" --top 7 --doc "$WORK/chief.md" --workers-from "$wp_man" </dev/null 2>/dev/null)"
     check "9335 $wp_id: pass 1 lists no ticket row for a $wp_kind manifest" "0" "$(wp_rows "$wp_p1")"
     check "9335 $wp_id: pass 2 lists no ticket row for a $wp_kind manifest" "0" "$(wp_rows "$wp_p2")"
@@ -705,7 +703,7 @@ printf '{"schema":1,"workers":[]}\n' > "$WPSIB"
 : > "$WPLOG"
 I="$(new_inbox wp2c)"
 NEXT_DISPATCH_MIRROR="$WPD/mirror2/HIMMEL" CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp2c.out" 2>/dev/null
-check "9335 WP2.ctl: with a valid sibling manifest the version backlog lists $KP-2" "1" "$(sed -n '/^# version backlog/,$p' "$WPD/wp2c.out" | grep -cF -- "LOCAL?${TAB}${KP}-2" || true)"
+check "9335 WP2.ctl: with a valid sibling manifest the version backlog lists $KP-2" "1" "$(sed -n '/^# version backlog/,$p' "$WPD/wp2c.out" | grep -cF -- "LOCAL${TAB}${KP}-2" || true)"
 check "9335 WP2.ctl: with a valid sibling manifest there is no owner-unknown line" "0" "$(grep -c '^# owner unknown' "$WPD/wp2c.out" || true)"
 
 WP1D="$WORK/wp10769"; mkdir -p "$WP1D/mirror/HIMMEL"
@@ -808,7 +806,7 @@ st_line='# gh-stall GH-STALL github read timed out after 80s token=main caller=n
 st_paused() {
     local k
     {
-        printf '%s\n# stale-gh rows=%d skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none\n' "$st_line" "$#"
+        printf '%s\n# stale-gh rows=%d skipped=open-prs,merged-prs,merge-rows,resume,live-blockers prs=none\n' "$st_line" "$#"
         for k in "$@"; do printf 'LOCAL?\tHIMMEL-%s\tMedium\tv1\tt\tfiles=a.sh\tstale-gh\n' "$k"; done
     } > "$STUB/pool.paused"
 }
@@ -1243,7 +1241,7 @@ rm -f "$STUB/pool.rows" "$STUB/pass2.rows"
 
 rm -f "$STUB/pass2.fail"
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
-printf '# disposition '"$KP"'-9001 listed LOCAL\n# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
+printf '# disposition '"$KP"'-9001 listed LOCAL\n# disposition '"$KP"'-16 proof missing: needs slicing\n' > "$STUB/dispositions"
 printf '# chief\n\n## Live state\n\n## Results\n' > "$WORK/k9181-open.md"
 I="$(new_inbox keysunres)"
 looks 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/k9181a.out" 2>/dev/null
@@ -1443,7 +1441,7 @@ t11_wait() {
     d="$WORK/t11-$1/worker-N1-x.md"; printf '# worker on branch docs/x\n\n## Results\n- 11:00 READY 77 %s GREEN\n' "$T11_SHA" > "$d"
     m="$WORK/t11-$1/fleet.json"; printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$d" > "$m"
     looks 8 env -u GH_READ_OFF -u himmel_github_token_vm2 -u GH_TOKEN PATH="$T11/bin:$PATH" GH_READ_ENV_ROOT="$2" T11_LOG="$T11/$1.log" \
-        HIMMEL_QUOTA_DIR="$T11/quota" HIMMEL_REPO="$T11/repo" HIMMEL_FLAG_AUTO_GO=off CHIEF_WAIT_TICK="$T11/tick.sh" \
+        HIMMEL_QUOTA_DIR="$T11/quota" HIMMEL_REPO="$T11/repo" CHIEF_WAIT_TICK="$T11/tick.sh" \
         CHIEF_WAIT_READY_CHECK="$T11/ready-check.sh" CHIEF_WAIT_DISPOSITION="$T11/disposition.sh" \
         bash "$WAIT" "$I" --workers-from "$m" > "$T11/$1.out" 2>/dev/null
     t11_out="$(grep '^WAKE ready ' "$T11/$1.out")"
