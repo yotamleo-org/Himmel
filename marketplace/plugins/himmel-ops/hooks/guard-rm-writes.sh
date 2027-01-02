@@ -207,7 +207,7 @@ is_authority() {
 
 resolve() {
     local p="$1" parent leaf r
-    # prim-ok: gnu-ok: swallow-ok: the same resolver as guard-judge-writes.sh; a failure falls through to the parent.
+    # prim-ok: gnu-ok: swallow-ok: a failure falls through to the parent.
     r=$(readlink -f -- "$p" 2>/dev/null) && [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
     case "$p" in */) return 1 ;; esac
     [ -L "$p" ] && return 1

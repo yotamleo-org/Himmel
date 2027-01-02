@@ -64,7 +64,7 @@ install -d -m 0755 "$DIR" || die "cannot create $DIR"
 tmpf=$(mktemp "$DIR/.size-approval.XXXXXX") || die "cannot create a temp file in $DIR"
 if ! printf 'SIZE-APPROVAL\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$expires" "$key" "$label" "$files" "$scope" "$id" "$reason" > "$tmpf" \
         || ! chmod 0644 "$tmpf" \
-        || ! mv -f "$tmpf" "$DIR/$key.$label.$files.$scope"; then  # prim-ok: self-contained root-owned op, sources no libs; the rename is the atomic write
+        || ! mv -f "$tmpf" "$DIR/$key.$label.$files.$scope"; then
     rm -f "$tmpf"
     die "cannot write $DIR/$key.$label.$files.$scope"
 fi

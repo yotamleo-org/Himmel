@@ -27,7 +27,7 @@ func TestShippedWatchdogs(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{"auto-arm-on-cap", "auto-arm-on-subagent-cap"}
+	want := []string{"auto-arm-on-cap"}
 	if !slices.Equal(got, want) {
 		t.Errorf("watchdogs %v, want %v", got, want)
 	}

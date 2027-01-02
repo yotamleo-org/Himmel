@@ -31,10 +31,10 @@ function sandbox(name) {
 test('each answer is one closed row with its gate, version, project and seconds', () => {
   const s = sandbox('kept');
   assert.equal(s.run('himmel-state.mjs', 'enable').status, 0);
-  const r = s.run('gates.mjs', 'feat/x', HEAD, 'git@github.com:example/repo.git', 'small:no:12', 'proof:none:300');
+  const r = s.run('gates.mjs', 'feat/x', HEAD, 'git@github.com:example/repo.git', 'small:no:12:lint', 'proof:none:300');
   assert.equal(r.status, 0, r.stderr);
   const same = { repo: 'example/repo', branch: 'feat/x', head: HEAD };
-  assert.deepEqual(s.rows(), [{ state: 'no', gate: 'small', seconds: 12, ...same }, { state: 'none', gate: 'proof', seconds: 300, ...same }]);
+  assert.deepEqual(s.rows(), [{ state: 'no', gate: 'small', seconds: 12, cause: 'lint', ...same }, { state: 'none', gate: 'proof', seconds: 300, ...same }]);
   assert.equal(s.run('gates.mjs', 'feat/x', HEAD, 'https://github.com/example/repo', 'small:yes:9').status, 0);
   assert.deepEqual(s.rows().map((x) => [x.gate, x.state, x.repo]), [['small', 'no', 'example/repo'], ['proof', 'none', 'example/repo'], ['small', 'yes', 'example/repo']]);
   assert.equal(s.run('himmel-state.mjs', 'verify').status, 0);
@@ -45,4 +45,5 @@ test('without a database nothing is made, and an answer that is none of the thre
   assert.equal(s.run('gates.mjs', 'feat/x', HEAD, '', 'small:yes:1').status, 0);
   assert.equal(fs.existsSync(path.join(s.dir, 'himmel-state.db')), false);
   assert.equal(s.run('gates.mjs', 'feat/x', HEAD, '', 'small:maybe:1').status, 2);
+  assert.equal(s.run('gates.mjs', 'feat/x', HEAD, '', 'small:no:1:private words').status, 2);
 });
