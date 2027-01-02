@@ -613,7 +613,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-if [ "$NAME_GIVEN" -eq 1 ]; then
+if [ "$NAME_GIVEN" -eq 1 ] && [ "$CMD" != start ]; then
     # The guards know a chief by this ending; the user need not.
     case "$(slugify "$NAME")" in
         ''|chief|*-chief) ;;

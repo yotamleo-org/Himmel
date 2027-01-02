@@ -1596,7 +1596,9 @@ check "78 next --doc <a page that is no chief's> exits non-zero" "$([ "$rc78x" -
 check "78 the refusal says the page is not a chief's" "$(printf '%s\n' "$out78x" | grep -c "'roadmap' is not a chief's")" "1"
 rc78w=0; HANDOVER_REGISTRY="$reg73" chief_root "$root78" next --name roadmap >/dev/null 2>&1 || rc78w=$?
 check "78 next --name roadmap does not go on from a page that is no chief's" "$([ "$rc78w" -ne 0 ] && echo yes)" "yes"
-check "78 both refusals write nothing" "$(find "$root78" -type f -not -path "$root78/.locks/*" | sort)" "$before78"
+rc78s=0; HANDOVER_REGISTRY="$reg73" chief_root "$root78" start --doc "$doc78A" --name anna >/dev/null 2>&1 || rc78s=$?
+check "78 start, which takes no name, still refuses --name anna" "$([ "$rc78s" -ne 0 ] && echo yes)" "yes"
+check "78 the refusals write nothing" "$(find "$root78" -type f -not -path "$root78/.locks/*" | sort)" "$before78"
 rc78b=0; HANDOVER_REGISTRY="$reg73" chief_root "$root78" next --name anna >/dev/null 2>&1 || rc78b=$?
 check "78 next --name anna, without a folder, goes on with Anna" "$rc78b" "0"
 check "78 Anna's next page follows the first, in its folder" "$([ -f "$root78/tester/acme73/ACME73-nextleg-${today}B-anna-chief.md" ] && echo yes)" "yes"
