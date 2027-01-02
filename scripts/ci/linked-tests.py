@@ -170,9 +170,11 @@ assigned = {}
 
 
 def variables(path):
-    """The paths in the repository that each variable of a script holds, and the variables built from them in a way not followed."""
+    """The paths in the repository that each variable of a script holds, and the variables built from them in a way not followed.
+
+    Two rounds: a loaded file may use what the script set, and the script what the file set."""
     known, lost = defaultdict(set), set()
-    for part in 2 * (sorted(closure([path], loads, beside) - {path}) + [path]):  # a loaded file may use what the script set, and the other way round
+    for part in 2 * (sorted(closure([path], loads, beside) - {path}) + [path]):
         if part not in assigned:
             assigned[part] = list(assignments(part)) if part in text else []
         for name, source, below, rest in assigned[part]:
