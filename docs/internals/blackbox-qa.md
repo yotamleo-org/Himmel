@@ -108,7 +108,7 @@ The result covers the model's bounds and the suites that ran, and nothing beyond
 
 Not checked: the model has no replay, it shows a known fault, Java or the checker is missing, a planted copy of the code cannot start, or the time ran out. A model that is still kept in the state repo cannot run there: a warning names it, and it does not hide the answer of the others. The job `formal models started, answer: see formal models` is green as soon as they were started; it is no answer.
 
-The check is not on the list of required checks, but the merge service gives back a change with any red check. No other program refuses a merge for a model, and the check before the upload starts none.
+The check is not on the list of required checks, but the merge service gives back a change with any red check. Where GitHub's merge queue is on, it refuses an entry that is `BROKEN` or `OLD`. The check before the upload starts no model.
 
 **Path checks** are the stronger kind. A replay runs the suites that exist anyway. A path check takes the bad path that the model finds for a planted fault and drives the real code along it, step by step. An entry names `id`, `sources` (a folder ends with `/`) and `cmd`; the command ends with 0 when the code follows the model, 1 when it does not, 4 when the code has moved away from the model, and anything else when it could not tell. Write a new model this way.
 

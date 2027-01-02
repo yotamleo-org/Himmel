@@ -67,21 +67,18 @@ function replayedInto(out, repo, { base, head, moved, replays }, box) {
   const args = [...(box ? ['--require-box'] : []), '--out', out, '--repo', repo, '--registry', join(repo, REGISTRY), '--base', base, '--head', head, '--anchor', head, '--budget-s', '900', '--json', '--model', ...replays];
   const r = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), ...args], { encoding: 'utf8' });
   process.stderr.write(quoted(r.stderr));
+  const old = (id) => moved.get(id).length > 0 && { id, said: 'old', why: `its code has moved: ${moved.get(id).join(' ')}. Read the model against it, change the model if a step differs, then commit what this writes: node scripts/qa/qa-model-replay.mjs sync --model ${id} --note "<what you read>"` };
   let models;
   try { models = JSON.parse(r.stdout).models; } catch {
     const why = `the replay gave no answer: ${r.stderr.trim().split('\n').pop()}`;
-    return replays.map((id) => ({ id, said: 'unchecked', why }));
+    return replays.map((id) => old(id) || { id, said: 'unchecked', why });
   }
   return models.map((m) => {
-    const files = moved.get(m.id);
-    if (files.length > 0 && m.verdict !== 'CONFIRMED') {
-      return { id: m.id, said: 'old', why: `its code has moved: ${files.join(' ')}. Read the model against it, change the model if a step differs, then commit what this writes: node scripts/qa/qa-model-replay.mjs sync --model ${m.id} --note "<what you read>"` };
-    }
     const said = FROM_REPLAY[m.verdict] ?? 'unchecked';
-    if (said !== 'broken') return { id: m.id, said, why: m.reason };
+    if (said !== 'broken') return old(m.id) || { id: m.id, said, why: m.reason };
     const { model, repro } = JSON.parse(readFileSync(m.bundle, 'utf8'));
     const why = `${m.reason}; ${repro.actual}`;
-    return model.status === 'infra' || model.controls.some((c) => c !== 'witness') ? { id: m.id, said: 'unchecked', why: `the model checker gave no full result; ${why}` } : { id: m.id, said, why };
+    return model.status === 'infra' || model.controls.some((c) => c !== 'witness') ? old(m.id) || { id: m.id, said: 'unchecked', why: `the model checker gave no full result; ${why}` } : { id: m.id, said, why };
   });
 }
 

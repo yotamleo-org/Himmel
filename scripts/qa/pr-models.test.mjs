@@ -86,6 +86,10 @@ test('a model left behind by the change is old: the run names the files and the 
   assert.match(old.out, /^::error .*thing: OLD: its code has moved: thing\.sh\. .*qa-model-replay\.mjs sync --model thing/m);
   const broken = change(t, BAD, { model: OLDER })('run');
   assert.equal(broken.last, 'said=broken', broken.out);
+  for (const options of [{ java: '/nonexistent/java' }, { control: 'holds' }]) {
+    const noResult = change(t, BAD, { ...options, model: OLDER })('run');
+    assert.equal(noResult.last, 'said=old', noResult.out);
+  }
 });
 
 test('a model kept elsewhere is named, and does not hide the answer of the ones that ran', (t) => {
