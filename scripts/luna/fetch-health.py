@@ -265,28 +265,31 @@ SECRET_KEYS = ("BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "FIRECRAWL_API_KEY")
 
 def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
     loaded = dict(env)
+    env_file = repo_root / ".env"
+    filed: dict[str, str] = {}
+    try:
+        lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.is_file() else []
+    except OSError:
+        lines = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        if key.strip() in DOTENV_KEYS:
+            filed.setdefault(key.strip(), _clean_dotenv_value(value))
+    own_server = bool(env.get("FIRECRAWL_BASE_URL", "").strip())
+    if own_server:
+        filed.pop("FIRECRAWL_API_KEY", None)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
     import vmsdk
-    own_server = {"FIRECRAWL_API_KEY"} if env.get("FIRECRAWL_BASE_URL", "").strip() else set()
-    missing = [k for k in SECRET_KEYS if k not in own_server and not loaded.get(k, "")]
+    missing = [k for k in SECRET_KEYS if not loaded.get(k, "")]
+    if (own_server or filed.get("FIRECRAWL_BASE_URL")) and "FIRECRAWL_API_KEY" in missing:
+        missing.remove("FIRECRAWL_API_KEY")
     loaded.update(vmsdk.resolve_secrets(repo_root, missing))
-    env_file = repo_root / ".env"
-    if not env_file.is_file():
-        return loaded
-    seen: set[str] = set()
-    try:
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#") or "=" not in stripped:
-                continue
-            key, value = stripped.split("=", 1)
-            key = key.strip()
-            if key not in DOTENV_KEYS - own_server or key in seen or loaded.get(key, ""):
-                continue
-            seen.add(key)
-            loaded[key] = _clean_dotenv_value(value)
-    except OSError:
-        pass
+    for key, value in filed.items():
+        if not loaded.get(key, ""):
+            loaded[key] = value
     return loaded
 
 
