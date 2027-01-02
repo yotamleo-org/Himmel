@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PLUGIN="$ROOT/marketplace/plugins/domain-modeling"
 DIR="$PLUGIN/skills/domain-modeling"
-PIN=49dd158d1076134a641b33efb035946536778336
+PIN=558baad362af1352fb24c7998d758ba15ed8d581
 
 PASS=0
 FAIL=0

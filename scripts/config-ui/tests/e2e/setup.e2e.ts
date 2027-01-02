@@ -3,7 +3,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
@@ -23,12 +23,14 @@ test.afterEach(async () => {
 
 const canary = () => `${randomInt(100_000_000, 999_999_999)}:${randomBytes(27).toString("base64url").slice(0, 35)}`;
 const NAME = "TELEGRAM_BOT_TOKEN";
+const HELD = "TELEGRAM_BRIDGE_BOT_TOKEN";
 
 async function open(page: Page, conf?: string, tile = "secrets") {
   kdir = mkdtempSync(join(tmpdir(), "setup-e2e-keyring-"));
   k = stubKeyring(kdir);
   for (const [n, v] of Object.entries(k.env)) { savedEnv[n] = process.env[n]; process.env[n] = v; }
   h = await boot();
+  stubKeychain(h.home);
   if (conf !== undefined) { mkdirSync(join(h.home, ".himmel"), { recursive: true }); writeFileSync(join(h.home, ".himmel", "himmel.conf"), conf); }
   await page.goto(`${h.url}&page=setup`);
   await page.locator("#h-configure").waitFor();
@@ -91,8 +93,8 @@ test("J5. a saved secret is set in the store and its value is nowhere else", asy
   await expect(row).toContainText("saved");
   await expect(row.locator(".st")).toHaveText("set");
   await expect(row.locator("input")).toHaveValue("");
-  expect(readFileSync(store(), "utf8")).toContain(`${NAME}=${secret}`);
-  expect(statSync(store()).mode & 0o777).toBe(0o600);
+  expect(k.get(HELD)).toBe(secret);
+  expect(existsSync(store())).toBe(false);
   expect(await leaks(page, secret)).toEqual([]);
   await page.goto("about:blank");
   await page.goto(`${h.url}&page=setup`);
@@ -142,7 +144,8 @@ test("J5. remove with text in the field removes and does not save", async ({ pag
   await expect(row).toContainText("removed");
   await expect(row.locator(".st")).toHaveText("not set");
   await expect(row.locator("input")).toHaveValue("");
-  expect(readFileSync(store(), "utf8")).not.toContain(NAME);
+  expect(k.get(HELD)).toBeNull();
+  expect(existsSync(store())).toBe(false);
 });
 
 test("J5. a refused value shows the reason, writes nothing and is not echoed", async ({ page }) => {
@@ -167,7 +170,8 @@ test("J5. remove drops the secret and the row reads not set", async ({ page }) =
   await row.locator('button[data-act="setup-remove"]').click();
   await expect(row).toContainText("removed");
   await expect(row.locator(".st")).toHaveText("not set");
-  expect(readFileSync(store(), "utf8")).not.toContain(secret);
+  expect(k.get(HELD)).toBeNull();
+  expect(existsSync(store())).toBe(false);
   expect(await leaks(page, secret)).toEqual([]);
 });
 
@@ -175,7 +179,6 @@ const loginFile = (): string => join(h.home, ".himmel", "state", "ui-login");
 
 test("J5. a created login empties the password fields and leaves the password nowhere", async ({ page }) => {
   await open(page);
-  stubKeychain(h.home);
   const pw = `pw-${randomBytes(12).toString("hex")}`;
   let release: () => void = () => {};
   const held = new Promise<void>((r) => { release = r; });

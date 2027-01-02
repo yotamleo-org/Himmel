@@ -138,7 +138,7 @@ n_fail=0; n_warn=0; n_info=0
 BODY="$(mktemp)"
 KEYS="$(mktemp "${TMPDIR:-/tmp}/himmel-doctor-keys.XXXXXX")" || { echo "himmel-doctor: mktemp failed" >&2; exit 2; }
 ROWS="$(mktemp "$KEYS.XXXXXX")" || { echo "himmel-doctor: mktemp failed" >&2; exit 2; }
-trap 'rm -f "$BODY" "$KEYS" "$ROWS"' EXIT
+trap 'rm -f "$BODY" "$KEYS" "$ROWS" "$KEYS.status" "$KEYS.status.rc"' EXIT
 printf '## himmel-doctor findings (%s)\n\n' "$(uname -s 2>/dev/null || echo ?)" >> "$BODY"
 
 ledger_registry_path() {
@@ -153,6 +153,33 @@ ledger_registry_path() {
 }
 
 DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 C156 "
+
+export -n HIMMEL_DOCTOR_PART DOCTOR_STATUS_JSON
+
+json_text() {
+    local s="$1" bs=$'\\' q='"' nl=$'\n' tab=$'\t' cr=$'\r'
+    s=${s//"$bs"/"$bs$bs"}
+    s=${s//"$q"/"$bs$q"}
+    s=${s//"$nl"/"${bs}n"}
+    s=${s//"$tab"/"${bs}t"}
+    s=${s//"$cr"/"${bs}r"}
+    case "$s" in *[[:cntrl:]]*) JSON_TEXT="$(jq -cn --arg s "$1" '$s')" ;; *) JSON_TEXT="\"$s\"" ;; esac
+}
+
+himmelctl_status() {
+    [ -f "$KEYS.status.rc" ] || { "$1" "$REPO_ROOT/scripts/himmelctl/bin.js" status --json > "$KEYS.status" 2>/dev/null; echo "$?" > "$KEYS.status.rc"; }
+    cat "$KEYS.status"
+    return "$(cat "$KEYS.status.rc")"
+}
+
+status_json() {
+    local node_bin
+    if [ -n "${DOCTOR_STATUS_JSON:-}" ]; then
+        cat "$DOCTOR_STATUS_JSON" 2>/dev/null
+    elif node_bin="$(resolve_node 2>/dev/null)" && [ -f "$REPO_ROOT/scripts/himmelctl/bin.js" ]; then
+        himmelctl_status "$node_bin"
+    fi
+}
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -171,14 +198,15 @@ emit() {
         OK)   col="$C_GRN" ;;
     esac
     if [ "$DO_JSON" = 1 ]; then
-        jq -cn --arg sev "$sev" --arg id "$id" --arg msg "$msg" --arg remedy "$remedy" --arg scope "$scope" \
-            '{sev: $sev, id: $id, msg: $msg, remedy: $remedy, scope: $scope}' >&3
+        local line="{\"sev\":\"$sev\",\"id\":\"$id\",\"msg\":"
+        json_text "$msg"; line="$line$JSON_TEXT,\"remedy\":"
+        json_text "$remedy"; printf '%s%s,"scope":"%s"}\n' "$line" "$JSON_TEXT" "$scope" >&3
     else
         printf '%s%-4s%s %s: %s\n' "$col" "$sev" "$C_0" "$id" "$msg"
         [ -n "$remedy" ] && printf '       %s→ %s%s\n' "$C_DIM" "$remedy" "$C_0"
     fi
     case "$sev" in FAIL|WARN) printf '%s %s\n' "$sev" "$id" >> "$KEYS" ;; esac
-    printf '%s\037%s\037%s\037%s\037%s\036' "$sev" "$id" "$msg" "$remedy" "$scope" >> "$ROWS"
+    printf '%s\037%s\037%s\037%s\037%s\036' "$sev" "$id" "$msg" "$remedy" "$scope" >> "${HIMMEL_DOCTOR_PART:-$ROWS}"
     if [ "$sev" != OK ]; then printf -- '- **%s** %s: %s\n  - → %s\n' "$sev" "$id" "$msg" "$remedy" >> "$BODY"; fi
 }
 
@@ -755,7 +783,7 @@ check_c16() {
     fi
 
     local out rc
-    out="$("$node_bin" "$bin" status --json 2>/dev/null)"; rc=$?
+    out="$(himmelctl_status "$node_bin")"; rc=$?
     case "$rc" in
         0) : ;;
         2) emit INFO C16-status "no himmelctl install profile found -- run 'node scripts/himmelctl/bin.js install' to enable install/wiring-truth findings here"; return ;;
@@ -947,12 +975,8 @@ check_c19() {
 
     local want="${DOCTOR_OBSERVABILITY_DESIRED:-}" gmode="${DOCTOR_OBSERVABILITY_GRAFANA:-0}"
     if [ -z "$want" ]; then
-        local sj="" node_bin=""
-        if [ -n "${DOCTOR_STATUS_JSON:-}" ]; then
-            sj="$(cat "$DOCTOR_STATUS_JSON" 2>/dev/null)"
-        elif node_bin="$(resolve_node 2>/dev/null)" && [ -f "$REPO_ROOT/scripts/himmelctl/bin.js" ]; then
-            sj="$("$node_bin" "$REPO_ROOT/scripts/himmelctl/bin.js" status --json 2>/dev/null)"
-        fi
+        local sj=""
+        sj="$(status_json)"
         if ! command -v jq >/dev/null 2>&1 || [ -z "$sj" ]; then
             emit INFO C19-observability "could not read himmelctl status -- observability not checked (cannot tell whether it is desired here)"
             return
@@ -2739,12 +2763,8 @@ check_c40_qmd_vec() {
     fi
 
     local remedy="see the server log ~/.cache/qmd/mcp.log; restart the qmd server (stop the 'qmd mcp' process, then start a session; start command: see marketplace/plugins/qmd/README.md)"
-    local sj="" node_bin="" qd_row="" qd_desired qd_actual qd_detail
-    if [ -n "${DOCTOR_STATUS_JSON:-}" ]; then
-        sj="$(cat "$DOCTOR_STATUS_JSON" 2>/dev/null)"
-    elif node_bin="$(resolve_node 2>/dev/null)" && [ -f "$REPO_ROOT/scripts/himmelctl/bin.js" ]; then
-        sj="$("$node_bin" "$REPO_ROOT/scripts/himmelctl/bin.js" status --json 2>/dev/null)"
-    fi
+    local sj="" qd_row="" qd_desired qd_actual qd_detail
+    sj="$(status_json)"
     if [ -n "$sj" ]; then
         qd_row="$(printf '%s' "$sj" | jq -r '.items | arrays | [.[] | select(.id == "qmd-daemon")] | first // empty | "\(.desired)\t\(.actual)\t\(.detail // "")"' 2>/dev/null)" || qd_row=""
     fi
@@ -4116,12 +4136,8 @@ check_c44_skill_index() {
     files_line="$(printf '%s\n' "$list_out" | grep -A2 '^skills (' | grep 'Files:')"
     count="$(printf '%s' "$files_line" | grep -oE '[0-9]+' || true)"
     if [ -z "$count" ] || [ "$count" -eq 0 ]; then
-        local sj="" node_bin="" qmd_wanted=""
-        if [ -n "${DOCTOR_STATUS_JSON:-}" ]; then
-            sj="$(cat "$DOCTOR_STATUS_JSON" 2>/dev/null)"
-        elif node_bin="$(resolve_node 2>/dev/null)" && [ -f "$REPO_ROOT/scripts/himmelctl/bin.js" ]; then
-            sj="$("$node_bin" "$REPO_ROOT/scripts/himmelctl/bin.js" status --json 2>/dev/null)"
-        fi
+        local sj="" qmd_wanted=""
+        sj="$(status_json)"
         if [ -n "$sj" ] && command -v jq >/dev/null 2>&1; then
             qmd_wanted="$(printf '%s' "$sj" | jq -er '.items | arrays | [.[] | select(.id == "qmd-index")] | if length == 0 then empty elif any(.[]; .desired == true) then "1" elif all(.[]; .desired == false) then "0" else empty end' 2>/dev/null)" || qmd_wanted=""
         fi
@@ -4223,7 +4239,7 @@ check_c76_duplicate_plugin_installs() {
 check_c47_runaway_procs() {  # t13b-ok: doctor row that reads ps only, kills nothing
     local ps_bin="${HIMMEL_DOCTOR_RUNAWAY_PS:-ps}"
     local min_age="${HIMMEL_DOCTOR_RUNAWAY_MIN_AGE_MIN:-30}" cpu_min="${HIMMEL_DOCTOR_RUNAWAY_CPU_PCT:-90}"
-    local rows pid etime pcpu args secs d hms found=0 shown=0
+    local rows pid etime pcpu args secs d hms m found=0 shown=0
     case "$min_age" in ''|*[!0-9]*) min_age=30 ;; esac
     case "$cpu_min" in ''|*[!0-9]*) cpu_min=90 ;; esac
     min_age=$((10#$min_age)); cpu_min=$((10#$cpu_min))
@@ -4235,7 +4251,8 @@ check_c47_runaway_procs() {  # t13b-ok: doctor row that reads ps only, kills not
         d=0; hms="$etime"
         case "$etime" in *-*) d="${etime%%-*}"; hms="${etime#*-}" ;; esac
         case "$hms" in *:*:*) ;; *) hms="0:$hms" ;; esac
-        secs=$(( 10#$d * 86400 + 10#${hms%%:*} * 3600 + 10#$(echo "$hms" | cut -d: -f2) * 60 + 10#${hms##*:} ))
+        m="${hms#*:}"; m="${m%%:*}"
+        secs=$(( 10#$d * 86400 + 10#${hms%%:*} * 3600 + 10#$m * 60 + 10#${hms##*:} ))
         [ "$secs" -ge $((min_age * 60)) ] || continue
         case "${pcpu%%.*}" in ''|*[!0-9]*) continue ;; esac
         [ "$((10#${pcpu%%.*}))" -ge "$cpu_min" ] || continue
@@ -5767,9 +5784,9 @@ c141_human_kb() {
 }
 
 c141_cwds() {
-    local proc="${HIMMEL_DOCTOR_PROC:-/proc}" l
+    local proc="${HIMMEL_DOCTOR_PROC:-/proc}"
     if [ -r "$proc/self/cwd" ]; then
-        for l in "$proc"/[0-9]*/cwd; do readlink "$l" 2>/dev/null; done
+        readlink "$proc"/[0-9]*/cwd 2>/dev/null
     elif command -v lsof >/dev/null 2>&1; then
         ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} lsof -nP -a -d cwd -Fn 2>/dev/null </dev/null | sed -n 's/^n//p'
     fi
@@ -5811,9 +5828,7 @@ check_c141_unlisted_t3_worktrees() {
         [ -L "$e" ] && continue
         [ -d "$e" ] || continue
         n="${e##*/}"
-        grep -Fxq -- "$dir/$n" <<< "$listed" && continue
-        grep -Fxq -- "$dirp/$n" <<< "$listed" && continue
-        case $'\n'"$listed" in *$'\n'"$dir/$n/"* | *$'\n'"$dirp/$n/"*) continue ;; esac
+        case $'\n'"$listed" in *$'\n'"$dir/$n"$'\n'* | *$'\n'"$dirp/$n"$'\n'* | *$'\n'"$dir/$n/"* | *$'\n'"$dirp/$n/"*) continue ;; esac
         count=$((count+1))
         names="$names$n"$'\n'
         left=$((budget - (SECONDS - t0)))
@@ -5843,7 +5858,7 @@ check_c141_unlisted_t3_worktrees() {
         r != "" { sub(/\/.*/, "", r); print r; r = "" }' | LC_ALL=C sort -u)"
     while IFS= read -r n; do
         [ -n "$n" ] || continue
-        grep -Fxq -- "$n" <<< "$names" || continue
+        case $'\n'"$names" in *$'\n'"$n"$'\n'*) ;; *) continue ;; esac
         nlive=$((nlive+1)); live="$live${live:+, }$n"
     done <<< "$out"
     msg="$count folders under $shown are not listed by git worktree: $(c141_human_kb "$total") in total; $lead"
@@ -6336,44 +6351,40 @@ if [ -f "$REPO_ROOT/scripts/lib/timeout-bin.sh" ]; then
     # shellcheck disable=SC1091
     { . "$REPO_ROOT/scripts/lib/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
 fi
-trap 'rm -f "$BODY" "$KEYS" "$ROWS"; [ -z "$HEAVY_DIR" ] || rm -rf "$HEAVY_DIR"' EXIT
+trap 'rm -f "$BODY" "$KEYS" "$ROWS" "$KEYS.status" "$KEYS.status.rc"; [ -z "$HEAVY_DIR" ] || rm -rf "$HEAVY_DIR"' EXIT
 
 run_check() { doctor_wants "$1" || return 0; "$2"; }
 
 run_heavy() {
     local id="$1" fn="$2" label="$3" rows
     doctor_wants "$id" || return 0
-    if [ -n "$ONLY" ] || [ "${HIMMEL_DOCTOR_PARALLEL:-1}" = 0 ] || [ -z "$_TIMEOUT_BIN" ] \
-        || ! command -v jq >/dev/null 2>&1; then
+    if [ -n "$ONLY" ] || [ "${HIMMEL_DOCTOR_PARALLEL:-1}" = 0 ] || [ -z "$_TIMEOUT_BIN" ]; then
         "$fn"; return
     fi
     if [ -z "$HEAVY_DIR" ]; then
         # shellcheck source=lib/prim.sh
         { . "$SELF_DIR/lib/prim.sh" && HEAVY_DIR="$(tmpdir)"; } || { HEAVY_DIR=""; "$fn"; return; }
     fi
-    rows="$HEAVY_DIR/$id.rows"
-    local -a budget=()
-    case "$id" in C23|C42) budget=(env "UNLANDED_BUDGET_SECS=$((HEAVY_T * 2 / 3))") ;; esac
-    HIMMEL_DOCTOR_PART=1 ${budget[@]+"${budget[@]}"} "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
-        --only "$id" --json --no-color --root "$REPO_ROOT" >"$rows" 2>/dev/null </dev/null &
+    rows="$HEAVY_DIR/$id.rows"; : > "$rows"
+    local -a budget=(env "HIMMEL_DOCTOR_PART=$rows")
+    case "$id" in C23|C42) budget+=("UNLANDED_BUDGET_SECS=$((HEAVY_T * 2 / 3))") ;; esac
+    { [ ! -f "$KEYS.status" ] && [ -z "${DOCTOR_STATUS_JSON:-}" ]; } || budget+=("DOCTOR_STATUS_JSON=${DOCTOR_STATUS_JSON:-$KEYS.status}")
+    "${budget[@]}" "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
+        --only "$id" --no-color --root "$REPO_ROOT" >/dev/null 2>&1 </dev/null &
     HEAVY_JOBS="$HEAVY_JOBS$!|$id|$label|$rows"$'\n'
 }
 
 heavy_join() {
-    local pid id label rows rc n sev key msg remedy parsed us rs=$'\036' nl=$'\n'
-    us="$(printf '\037')"
+    local pid id label rows rc n sev key msg remedy
     while IFS='|' read -r pid id label rows; do
         [ -n "$pid" ] || continue
         wait "$pid"; rc=$?
         n=0
-        parsed="$(jq -rR 'fromjson? | [.sev, .id, .msg, .remedy] | map(tostring | gsub("\n"; "\u001e")) | join("\u001f")' "$rows")" || HEAVY_INCOMPLETE=1
-        while IFS="$us" read -r sev key msg remedy; do
-            [ -n "$sev" ] || continue
+        while IFS=$'\037' read -r -d $'\036' sev key msg remedy _; do
             n=$((n+1))
             case "$msg$remedy" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
-            msg="${msg//$rs/$nl}" remedy="${remedy//$rs/$nl}"
             emit "$sev" "$key" "$msg" "$remedy"
-        done <<< "$parsed"
+        done < "$rows"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             HEAVY_INCOMPLETE=1; emit WARN "$label" "TIMEOUT: check $id hung past its ${HEAVY_T}s bound -- skipped, not judged healthy" \
                 "bash scripts/himmel-doctor.sh --only $id   # run it alone; HIMMEL_DOCTOR_HEAVY_TIMEOUT=<secs> raises the bound"
