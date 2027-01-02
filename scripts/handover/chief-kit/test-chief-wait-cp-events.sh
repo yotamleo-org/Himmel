@@ -154,7 +154,7 @@ fleet_watch() {
     I="$(new_inbox "$1")"
 }
 fleet_watch unread acme/app; register_active "$I"
-printf '#!/usr/bin/env bash\necho x >> "$STUB/gh.dead"\nexit 1\n' > "$STUB/gh-dead.sh"; chmod +x "$STUB/gh-dead.sh"
+printf '#!/usr/bin/env bash\necho x >> "%s/gh.dead"\nexit 1\n' "$STUB" > "$STUB/gh-dead.sh"; chmod +x "$STUB/gh-dead.sh"
 CHIEF_WAIT_GH=false CHIEF_WAIT_PR_WATCH_SEC=0 start "$I" "$WORK/unread.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 100
 check "(unread) a watched pull request that cannot be read three times wakes" "WAKE pr-watch 7 repo=acme/app unread: three reads in a row failed, so nothing that changes there is seen" "$(grep '^WAKE pr-watch' "$WORK/unread.out" | head -n 1)"
