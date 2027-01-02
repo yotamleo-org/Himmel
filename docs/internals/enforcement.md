@@ -6270,7 +6270,10 @@ half-write the record — a dead lock owner's directory is reclaimed by
 **renaming** it to `<lock>.dead.<pid>.<random>` before removal, never by an
 in-place `rm -rf`, so exactly one contender wins the steal; a stray
 `*.lock.dead.*` directory next to the lock is that graveyard path, safe to
-ignore or clean up. An **unmerged, feature-ahead** hook change — the
+ignore or clean up. An **empty** lock directory is what a process leaves that
+died before it wrote `owner`; once it is older than 5 seconds the next caller
+takes it away with `rmdir`, which cannot remove a directory somebody has signed.
+An **unmerged, feature-ahead** hook change — the
 on-disk bytes differ from HEAD, but that blob is not the one that would be
 found by walking `anchor_ref`'s history — still denies. That is the intended
 degrade: only a change that genuinely reached the trusted branch re-pins;
