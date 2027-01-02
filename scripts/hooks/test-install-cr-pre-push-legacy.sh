@@ -49,9 +49,6 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
 
 PRIMARY="$TMP_ROOT/primary"
 WORKTREE="$TMP_ROOT/stale-worktree"
