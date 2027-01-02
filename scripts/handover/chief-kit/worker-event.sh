@@ -45,7 +45,7 @@ closed-already (listed, lock free, session gone; also after a step timeout).
 Output:
   HANDLED <kind> <label>[ ...]   (rc 0)
   ESCALATE <reason>              (rc 10)
-  GO-WRITTEN / SENDMESSAGE lines (rc 11: GO written, bus send failed)
+  GO-WRITTEN / SENDMESSAGE lines (rc 11: GO written; the chief sends the message)
 
 Environment:
   LE_STEP_BOUND  Seconds for wrap and close together (default 200). Keep it well
@@ -58,7 +58,7 @@ Exit codes:
   1   failed to load required library
   2   usage, help, or unreadable message file
   10  escalated to the chief
-  11  auto-go wrote the GO file, but bus send failed
+  11  auto-go wrote the GO file; the chief still has to send the printed message
 EOF
 }
 
@@ -317,16 +317,11 @@ if [ "$marker" = READY ]; then
     [[ $line =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})([^0-9a-f]|$) ]] || escalate "ready-unparsed"
     rpr="${BASH_REMATCH[1]}"; rhead="${BASH_REMATCH[2]}"
     aout="$("${AUTOGO[@]}" --doc "$DOC" --fleet "$FLEET" --worker "$label" "$rpr" "$rhead" 2>&1)"; arc=$?
-    afirst="$(grep -m1 -E '^(GO-SENT|GO-WRITTEN|ESCALATE|WOULD-GO) ' <<< "$aout")" || afirst=""
+    afirst="$(grep -m1 -E '^(GO-WRITTEN|ESCALATE|WOULD-GO) ' <<< "$aout")" || afirst=""
     bullet() { local e; e="$(bash "$HERE/append-results.sh" "$DOC" "$1" 2>&1)" || echo " doc-bullet=failed $(printf '%s' "$e" | tr '\n' ' ')"; }
-    go_re="^GO-SENT $rpr $rhead to [^ ]+ bus=#[0-9]+ qid=([A-Za-z0-9._-]+)\$"
-    gw_re="^GO-WRITTEN $rpr $rhead qid=([A-Za-z0-9._-]+) bus-failed: "
-    if [ "$arc" -eq 0 ] && [[ $afirst =~ $go_re ]]; then
-        echo "HANDLED auto-go $label$(bullet "AUTO-GO ${HASH}$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label")"
-        exit 0
-    fi
-    if [ "$arc" -eq 11 ] && [[ $afirst =~ $gw_re ]]; then
-        bres="$(bullet "AUTO-GO ${HASH}$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label bus-failed")"
+    gw_re="^GO-WRITTEN $rpr $rhead qid=([A-Za-z0-9._-]+)( |\$)"
+    if [ "$arc" -eq 0 ] && [[ $afirst =~ $gw_re ]]; then
+        bres="$(bullet "AUTO-GO ${HASH}$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label")"
         printf '%s\n' "$aout" | grep -E '^(GO-WRITTEN|SENDMESSAGE) '
         printf '%s\n' "$aout" | grep -vE '^(GO-WRITTEN|SENDMESSAGE) |^[[:space:]]*$'
         [ -z "$bres" ] || printf '%s\n' "${bres# }"

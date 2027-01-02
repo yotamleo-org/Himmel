@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2031
 # scripts/handover/chief-kit/test-go-batch.sh - suite for go-batch.sh, the chief's one-step GO for
-# every green judged PR. gh, go.sh, the bus and the process census are stubs; verdict files and the
+# every green judged PR. gh, go.sh and the process census are stubs; verdict files and the
 # chief doc are fixtures.
 #
 # Platform guard: POSIX bash 3.2+, jq, git.
@@ -99,7 +99,7 @@ printf '# VERDICT J102 - judge\n\nwriter-session: x\nwritten-at: 2026-11-25T10:0
 mkdir -p "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103"
 printf '# VERDICT lane-pr103 - lane\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 103\nmodel: claude-opus-5-6\neffort: high\nlane-rubric: R1-R4\n\nevidence\nmac: 00\n' "$H103" > "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103/lane.md"
 
-FIX="$tmp/fix"; mkdir -p "$FIX/bus" "$FIX/running"
+FIX="$tmp/fix"; mkdir -p "$FIX/running"
 cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
 [ "$1 $2" = "pr list" ] && { cat "$GB_FIX/prs.json"; exit 0; }
@@ -128,26 +128,15 @@ esac
 f="$HANDOVER_DIR/.locks/go/$pr.$head"; : > "$f"
 printf '%s\n' "$f"
 STUB
-cat > "$tmp/bus" <<'STUB'
-#!/usr/bin/env bash
-[ "$1" = send ] || exit 2
-case "$3" in "${TMPDIR:-/tmp}"/*) ;; *) exit 2 ;; esac
-body=$(tr '\n' ' ' < "$3")
-cp "$3" "$GB_FIX/bus/$2.msg"
-printf 'send %s\n' "$2" >> "$GB_FIX/sends.log"
-if [ "${GB_BUS_MODE:-ok}" = fail ]; then
-    tok=$(sed -n 's/^Your token `\(.*\)`\.$/\1/p' "$GB_FIX/bus/$2.msg")
-    printf 'bus: rejected token %s: %s\n' "$tok" "$body" >&2; exit 1
-fi
-echo "sent #7 to $2"
-STUB
+msg_for() { sed -n "s/^SENDMESSAGE to=$1 :: //p" <<< "$OUT"; }
+nmsg() { grep -c '^SENDMESSAGE to=' <<< "$OUT"; }
 cat > "$tmp/census" <<'STUB'
 #!/usr/bin/env bash
 for d in "$GB_DOCS"/*.md; do printf '1\t%s\t-\n' "$(basename "$d" .md)"; done
 STUB
-chmod +x "$tmp/gh" "$tmp/go" "$tmp/bus" "$tmp/census"
+chmod +x "$tmp/gh" "$tmp/go" "$tmp/census"
 export GB_FIX="$FIX" GB_ANCHOR="$ANCHOR" GB_DOCS="$tmp/docs"
-export GO_BATCH_GH="$tmp/gh" GO_BATCH_GO="$tmp/go" GO_BATCH_BUS="$tmp/bus" GO_BATCH_CENSUS="$tmp/census" GO_BATCH_ANCHOR="$ANCHOR"
+export GO_BATCH_GH="$tmp/gh" GO_BATCH_GO="$tmp/go" GO_BATCH_CENSUS="$tmp/census" GO_BATCH_ANCHOR="$ANCHOR"
 
 prs() {
     jq -n \
@@ -158,7 +147,7 @@ prs() {
         {number:104, title:"fix(x): [ACME-9104] t", headRefOid:$h104, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/c.sh"}]},
         {number:105, title:"fix(x): [ACME-9105] t", headRefOid:$h105, baseRefName:"main", isDraft:false, body:"## Ticket coverage\n\ncompletes-ticket: yes\n", files:[{path:"scripts/d.sh"}]}]' > "$FIX/prs.json"
 }
-reset() { rm -f "$FIX/go.log" "$FIX/concurrency.log" "$HANDOVER_DIR"/.locks/go/* "$FIX/bus"/*; : > "$FIX/go.log"; : > "$FIX/concurrency.log"; }
+reset() { rm -f "$FIX/go.log" "$FIX/concurrency.log" "$HANDOVER_DIR"/.locks/go/*; : > "$FIX/go.log"; : > "$FIX/concurrency.log"; }
 prs
 
 reset
@@ -166,8 +155,8 @@ OUT=$(bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$
 check "1 five PRs: exit 0" "$RC" "0"
 GOS=$(find "$HANDOVER_DIR/.locks/go" -type f | sed 's#.*/##' | sort | tr '\n' ' ')
 check "1 five PRs: exactly the two GOs are written" "$GOS" "101.$H101 102.$H102 "
-contains "1 ordinary PR is sent" "$OUT" "GO-SENT 101 ${H101:0:8} to N1"
-contains "1 trust PR is sent with the judge qid" "$OUT" "GO-SENT 102 ${H102:0:8} to N2"
+contains "1 ordinary PR gets its GO" "$OUT" "GO-WRITTEN 101 ${H101:0:8} to N1"
+contains "1 trust PR gets its GO with the judge qid" "$OUT" "GO-WRITTEN 102 ${H102:0:8} to N2"
 contains "1 trust PR names its qid" "$OUT" "qid=J102"
 contains "1 no verdict is held and named" "$OUT" "HOLD 103 ${H103:0:8} no judge verdict at head"
 check "1 I8: the lane GO for 103's head is no qid, so go.sh never ran for 103" "$(grep -c '^pr=103 ' "$FIX/go.log")" "0"
@@ -178,11 +167,11 @@ contains "1 summary" "$OUT" "go-batch: 2 GO, 3 held"
 check "2 go.sh got the brief's contract for 101" "$(grep '^pr=101 ' "$FIX/go.log" | sed 's/ anchor=.*//')" "pr=101 contract=yes trust="
 check "2 go.sh got the trust qid for 102 on the retry" "$(grep '^pr=102 ' "$FIX/go.log" | sed 's/ anchor=.*//' | tr '\n' '|')" "pr=102 contract=yes trust=|pr=102 contract=yes trust=J102|"
 check "2 no go.sh call for a held PR" "$(grep -cE '^pr=10[345] ' "$FIX/go.log")" "0"
-MSG1=$(cat "$FIX/bus/wk-9001-N1-ordinary-2026-11-25.msg" 2>/dev/null)
+MSG1=$(msg_for wk-9001-N1-ordinary-2026-11-25)
 contains "2 worker message carries the GO and merge line" "$MSG1" "GO 101 $H101 - merge with: bash "
 contains "2 worker message names the GO file" "$MSG1" "--go $HANDOVER_DIR/.locks/go/101.$H101"
 contains "2 worker message carries that worker's token" "$MSG1" 'Your token `CN-N1-tok`'
-MSG2=$(cat "$FIX/bus/wk-9002-N2-trust-2026-11-25.msg" 2>/dev/null)
+MSG2=$(msg_for wk-9002-N2-trust-2026-11-25)
 contains "2 the other worker gets its own token" "$MSG2" 'Your token `CN-N2-tok`'
 case "$MSG2" in *CN-N1-tok*) FAIL=$((FAIL + 1)); echo "FAIL 2 a worker message quotes another worker's token" ;; *) PASS=$((PASS + 1)); echo "ok   2 no cross-worker token" ;; esac
 
@@ -210,7 +199,7 @@ mkchief "$tmp/chief-notok.md" "N2 N3 N4 N5"
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief-notok.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 contains "3 NO-TOKEN is printed for the worker" "$OUT" "NO-TOKEN 101 N1"
 check "3 no GO file for the worker with no token" "$(find "$HANDOVER_DIR/.locks/go" -name "101.*" | wc -l | tr -d ' ')" "0"
-check "3 nothing is sent to it" "$(find "$FIX/bus" -name '*N1*' | wc -l | tr -d ' ')" "0"
+check "3 nothing is sent to it" "$(msg_for wk-9001-N1-ordinary-2026-11-25)" ""
 check "3 the other GO still goes" "$(find "$HANDOVER_DIR/.locks/go" -name "102.*" | wc -l | tr -d ' ')" "1"
 
 reset
@@ -275,7 +264,7 @@ printf '%s\n' "$PJSON" > "$FIX/prs.json"
 { printf '{"workers":['; sep=""; for n in 6 7 8 9; do printf '%s{"label":"N%s","doc":"%s","lane":"native"}' "$sep" "$n" "$(ls "$tmp/docs/wk-90$n-N$n-"*.md)"; sep=","; done; printf ']}\n'; } > "$tmp/fleet-par.json"
 mkchief "$tmp/chief-par.md" "N6 N7 N8 N9"
 OUT=$(bash "$SCRIPT" --jobs 2 --doc "$tmp/chief-par.md" --fleet "$tmp/fleet-par.json" 2>&1); RC=$?
-check "6 four GO-able PRs: four GOs" "$(grep -c '^GO-SENT' <<< "$OUT")" "4"
+check "6 four GO-able PRs: four GOs" "$(grep -c '^GO-WRITTEN' <<< "$OUT")" "4"
 check "6 --jobs 2 never runs more than two go.sh at once" "$(sort -n "$FIX/concurrency.log" | tail -n 1)" "2"
 reset
 bash "$SCRIPT" --jobs 4 --doc "$tmp/chief-par.md" --fleet "$tmp/fleet-par.json" >/dev/null 2>&1
@@ -287,7 +276,7 @@ check "7 dry run exits 0" "$RC" "0"
 contains "7 dry run names the GO-able rows" "$OUT" "WOULD-GO 101 ${H101:0:8} to N1"
 check "7 dry run writes no GO" "$(find "$HANDOVER_DIR/.locks/go" -type f | wc -l | tr -d ' ')" "0"
 check "7 dry run calls no go.sh" "$(wc -l < "$FIX/go.log" | tr -d ' ')" "0"
-check "7 dry run sends nothing" "$(find "$FIX/bus" -type f | wc -l | tr -d ' ')" "0"
+check "7 dry run sends nothing" "$(nmsg)" "0"
 
 reset
 OUT=$(HIMMEL_CONSOLE_LEG=1 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
@@ -300,14 +289,14 @@ check "8 desk (LEG unset, marker set) is refused" "$RC" "3"
 contains "8 desk refusal is the chief-worker one" "$OUT" "chief-spawned worker"
 check "8 desk: no go.sh ran" "$(wc -l < "$FIX/go.log" | tr -d ' ')" "0"
 check "8 desk: no GO written" "$(find "$HANDOVER_DIR/.locks/go" -type f | wc -l | tr -d ' ')" "0"
-check "8 desk: nothing sent" "$(find "$FIX/bus" -type f | wc -l | tr -d ' ')" "0"
+check "8 desk: nothing sent" "$(nmsg)" "0"
 reset
 OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "8 judge (LEG and marker unset, JUDGE=1) is refused" "$RC" "3"
 contains "8 judge refusal is the chief-worker one" "$OUT" "chief-spawned worker"
 check "8 judge: no go.sh ran" "$(wc -l < "$FIX/go.log" | tr -d ' ')" "0"
 check "8 judge: no GO written" "$(find "$HANDOVER_DIR/.locks/go" -type f | wc -l | tr -d ' ')" "0"
-check "8 judge: nothing sent" "$(find "$FIX/bus" -type f | wc -l | tr -d ' ')" "0"
+check "8 judge: nothing sent" "$(nmsg)" "0"
 
 reset
 jq -n '[range(0;200) | {number:(1000+.), headRefOid:"1111111111111111111111111111111111111111", baseRefName:"main", isDraft:true, body:"", files:[]}]' > "$FIX/prs.json"
@@ -397,14 +386,14 @@ jq -n --arg owed "$OWED_BODY" --arg clean "$CLEAN_BODY" '
 reset
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief-rem.md" --fleet "$tmp/fleet-rem.json" 2>&1); RC=$?
 H8Z="00000000"
-msg_of() { cat "$FIX/bus/wk-92$1-N$1-remainder-2026-11-25.msg" 2>/dev/null; }
+msg_of() { msg_for "wk-92$1-N$1-remainder-2026-11-25"; }
 contains "11 A1 brief yes, an owed line in the body: held, names the remainder" "$OUT" "HOLD 201 $H8Z contract: the brief says yes, the PR body leaves a remainder (remaining)"
 contains "11 A2 brief yes, a Remaining line: held" "$OUT" "HOLD 202 $H8Z contract: the brief says yes, the PR body leaves a remainder (remaining)"
-contains "11 A3 brief yes, a clean body: the GO keeps the contract" "$OUT" "GO-SENT 203 $H8Z to N23 bus=#7 contract=yes qid=none"
+contains "11 A3 brief yes, a clean body: the GO keeps the contract" "$OUT" "GO-WRITTEN 203 $H8Z to N23 contract=yes qid=none"
 contains "11 A3 the worker message carries the flag" "$(msg_of 23)" "merge-on-green.sh --jira-transition --go "
-contains "11 A4 brief yes, only a hand-off: the GO keeps the contract" "$OUT" "GO-SENT 204 $H8Z to N24 bus=#7 contract=yes qid=none"
-contains "11 A5 no brief line, no body line: contract no and why" "$OUT" "GO-SENT 205 $H8Z to N25 bus=#7 contract=no contract-why=no-contract-on-record qid=none"
-case "$(msg_of 25 | head -n 1)" in *--jira-transition*) FAIL=$((FAIL + 1)); echo "FAIL 11 A5 the merge line carries the flag" ;; *) PASS=$((PASS + 1)); echo "ok   11 A5 the merge line has no flag" ;; esac
+contains "11 A4 brief yes, only a hand-off: the GO keeps the contract" "$OUT" "GO-WRITTEN 204 $H8Z to N24 contract=yes qid=none"
+contains "11 A5 no brief line, no body line: contract no and why" "$OUT" "GO-WRITTEN 205 $H8Z to N25 contract=no contract-why=no-contract-on-record qid=none"
+case "$(msg_of 25 | sed 's/ contract no:.*//')" in *--jira-transition*) FAIL=$((FAIL + 1)); echo "FAIL 11 A5 the merge line carries the flag" ;; *) PASS=$((PASS + 1)); echo "ok   11 A5 the merge line has no flag" ;; esac
 contains "11 A5 the message says why the contract is no" "$(msg_of 25)" "contract no: no contract on record; merge without --jira-transition"
 contains "11 A6 body yes plus Remaining: held" "$OUT" "HOLD 206 $H8Z contract: the brief says yes, the PR body leaves a remainder (remaining)"
 contains "11 A7 no [KEY] in the title: held, remainder unreadable" "$OUT" "HOLD 207 $H8Z contract: remainder unreadable ("
@@ -414,9 +403,9 @@ contains "11 T2 live NONCE-UNKNOWN, a token with <hex>: NO-TOKEN" "$OUT" "NO-TOK
 check "11 T2 no GO file for either" "$(find "$HANDOVER_DIR/.locks/go" -name '210.*' -o -name '211.*' | wc -l | tr -d ' ')" "0"
 contains "11 T3 a token only in Results counts as none: NO-TOKEN" "$OUT" "NO-TOKEN 212 N32"
 check "11 T4 no output line carries NONCE-UNKNOWN" "$(printf '%s\n' "$OUT" | grep -c 'NONCE-UNKNOWN')" "0"
-check "11 T4 no bus message carries NONCE-UNKNOWN, <, or >" "$(cat "$FIX"/bus/*.msg | grep -cE 'NONCE-UNKNOWN|[<>]')" "0"
+check "11 T4 no message carries NONCE-UNKNOWN, <, or >" "$(grep '^SENDMESSAGE to=' <<< "$OUT" | grep -cE 'NONCE-UNKNOWN|[<>]')" "0"
 
-prs; reset; rm -f "$FIX/argv.log" "$FIX/sends.log"
+prs; reset; rm -f "$FIX/argv.log"
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "GB1 every go.sh run carries --no-deliver" "$(grep -vc -- '--no-deliver' "$FIX/argv.log")|$(grep -c -- '--no-deliver' "$FIX/argv.log")" "0|3"
 check "GB1 every go.sh run carries go-batch's own --doc" "$(grep -vcF -- "--doc $tmp/chief.md " "$FIX/argv.log")|$(grep -cF -- "--doc $tmp/chief.md " "$FIX/argv.log")" "0|3"
@@ -429,9 +418,7 @@ check "P6 go.sh exit 12: no GO file for the held PR" "$(find "$HANDOVER_DIR/.loc
 check "P6 go.sh exit 12: no go.sh run carries --pred-override" "$(grep -c -- '--pred-override' "$FIX/argv.log")" "0"
 
 prs; reset
-OUT=$(GB_BUS_MODE=fail bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
-ROW=$(grep '^GO-WRITTEN 101 ' <<< "$OUT")
-contains "GB1d a failed send names the redacted bus error" "$ROW" "bus-failed: bus send exit 1: bus: rejected token <token>: GO 101"
+OUT=$(bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "GB1d no token outside the SENDMESSAGE lines" "$(grep -v '^SENDMESSAGE to=' <<< "$OUT" | grep -c 'CN-N[12]-tok')" "0"
 contains "GB1d the SENDMESSAGE line still quotes the token" "$(grep '^SENDMESSAGE to=wk-9001-' <<< "$OUT")" 'Your token `CN-N1-tok`.'
 
@@ -442,8 +429,8 @@ STUB
 chmod +x "$tmp/census-lettered"
 prs; reset
 OUT=$(GO_BATCH_CENSUS="$tmp/census-lettered" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
-contains "GB2 a worker relaunched under a lettered label gets GO-SENT" "$OUT" "GO-SENT 101 ${H101:0:8} to N1 bus=#7"
-check "GB2 the record goes to the lettered session" "$(test -f "$FIX/bus/wk-9001-N1b-ordinary-2026-11-25.msg" && echo yes)" "yes"
+contains "GB2 a worker relaunched under a lettered label gets its GO" "$OUT" "GO-WRITTEN 101 ${H101:0:8} to N1"
+contains "GB2 the message names the lettered session" "$(msg_for wk-9001-N1b-ordinary-2026-11-25)" "GO 101 $H101"
 
 {
     printf '# chief\n\n## Live state\n\nlegs:'
@@ -452,7 +439,7 @@ check "GB2 the record goes to the lettered session" "$(test -f "$FIX/bus/wk-9001
 } > "$tmp/chief-legs.md"
 prs; reset
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief-legs.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
-check "GB3 the legs: span's token is never used" "$(printf '%s\n%s' "$OUT" "$(cat "$FIX/bus/wk-9001-N1-ordinary-2026-11-25.msg" 2>/dev/null)" | grep -c 'CL-N1-legs')" "0"
+check "GB3 the legs: span's token is never used" "$(grep -c 'CL-N1-legs' <<< "$OUT")" "0"
 
 worker NX wk-9099-NX-second-2026-11-25 yes "" 101 "$H101"
 jq --arg d "$tmp/docs/wk-9099-NX-second-2026-11-25.md" '.workers += [{label:"NX", doc:$d, lane:"native"}]' "$tmp/fleet.json" > "$tmp/fleet-two.json"
@@ -489,12 +476,12 @@ mkdir -p "$HANDOVER_DIR/$RSCOPE"
 cp "$tmp/chief-real.md" "$HANDOVER_DIR/$RSCOPE/chief-real.md"
 cp "$tmp/fleet-real.json" "$HANDOVER_DIR/$RSCOPE/chief-real.fleet.json"
 jq -n --arg h "$RSHA" '[{number:140, title:"fix(x): [ACME-9140] t", headRefOid:$h, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/a.sh"}]}]' > "$FIX/prs.json"
-reset; rm -f "$FIX/sends.log"
-OUT=$(PATH="$tmp/rbin:$tmp/ghbin:$PATH" READY_STUB_HEAD="$RSHA" HIMMEL_REPO="$RREPO" HIMMEL_BUS_NAME=chief-real \
-    CHAIN_PLAN_JIRA_CMD="$tmp/ghbin/jira-nolinks" GO_BATCH_GO="$HERE/go.sh" GO_DELIVER_BUS="$tmp/bus" GO_DELIVER_CENSUS="$tmp/census" \
+reset
+OUT=$(PATH="$tmp/rbin:$tmp/ghbin:$PATH" READY_STUB_HEAD="$RSHA" HIMMEL_REPO="$RREPO" \
+    CHAIN_PLAN_JIRA_CMD="$tmp/ghbin/jira-nolinks" GO_BATCH_GO="$HERE/go.sh" GO_DELIVER_CENSUS="$tmp/census" \
     bash "$SCRIPT" --doc "$tmp/chief-real.md" --fleet "$tmp/fleet-real.json" 2>&1); RC=$?
-contains "GB1c the real go.sh writes the GO and go-batch sends it" "$OUT" "GO-SENT 140 ${RSHA:0:8} to N40"
-check "GB1c exactly one bus record for the PR" "$(grep -c 'send wk-9140-' "$FIX/sends.log" 2>/dev/null)" "1"
+contains "GB1c the real go.sh writes the GO and go-batch prints its message" "$OUT" "GO-WRITTEN 140 ${RSHA:0:8} to N40"
+check "GB1c exactly one message for the PR" "$(grep -c '^SENDMESSAGE to=wk-9140-' <<< "$OUT")" "1"
 
 WT="$HERE/worker-token.sh"
 rworker N41 41 yes "CJ-N41-stale" 241; rworker N42 42 yes "CJ-N42-b0" 242
