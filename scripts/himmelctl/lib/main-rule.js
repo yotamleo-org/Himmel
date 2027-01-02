@@ -25,26 +25,36 @@ function gh(args, { input, cwd } = {}) {
 
 const githubProject = (cwd) => /github\.com[:/]/.test(spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' }).stdout || '');
 
+function understood(read) {
+  try {
+    return read();
+  } catch (e) {
+    if (e instanceof TypeError || e instanceof SyntaxError) throw new GhError(`its answer was not as expected: ${e.message}`);
+    throw e;
+  }
+}
+
 function repository(cwd) {
   const r = gh(['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef,viewerPermission'], { cwd });
+  if (!r.defaultBranchRef || !r.defaultBranchRef.name) throw new GhError('the repository has no branch yet');
   return { name: r.nameWithOwner, branch: r.defaultBranchRef.name, admin: r.viewerPermission === 'ADMIN' };
 }
 
 function rulesThere({ name, branch }) {
   let rules;
   try {
-    rules = gh(['api', `repos/${name}/rules/branches/${encodeURIComponent(branch)}`]);
+    rules = gh(['api', `repos/${name}/rules/branches/${encodeURIComponent(branch)}?per_page=100`]);
   } catch (e) {
     if (e instanceof GhError && /upgrade to github/i.test(e.message)) return { offered: false, required: [], ours: null };
     throw e;
   }
   const classic = gh(['api', `repos/${name}/branches/${encodeURIComponent(branch)}`]).protection;
-  const ours = gh(['api', `repos/${name}/rulesets`]).find((r) => r.name === NAME);
+  const ours = gh(['api', `repos/${name}/rulesets?includes_parents=false&per_page=100`]).find((r) => r.name === NAME);
   return {
     offered: true,
     required: [...new Set([
       ...rules.filter((r) => r.type === 'required_status_checks').flatMap((r) => r.parameters.required_status_checks.map((c) => c.context)),
-      ...(classic && classic.required_status_checks ? classic.required_status_checks.contexts || [] : []),
+      ...(classic.required_status_checks ? [...(classic.required_status_checks.contexts || []), ...(classic.required_status_checks.checks || []).map((c) => c.context)] : []),
     ])],
     ours: ours ? ours.id : null,
   };
@@ -52,9 +62,9 @@ function rulesThere({ name, branch }) {
 
 function checksOfEveryChange({ name, branch }) {
   const merged = gh(['api', `repos/${name}/pulls?state=closed&sort=updated&direction=desc&per_page=50&base=${encodeURIComponent(branch)}`])
-    .filter((p) => p.merged_at).slice(0, LOOK_BACK);
+    .filter((p) => p.merged_at).sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, LOOK_BACK);
   const each = merged.map((p) => new Map([
-    ...gh(['api', `repos/${name}/commits/${p.head.sha}/check-runs?per_page=100`]).check_runs.map((c) => [c.name, { context: c.name, ...(c.app && { integration_id: c.app.id }) }]),
+    ...gh(['api', `repos/${name}/commits/${p.head.sha}/check-runs?per_page=100`]).check_runs.map((c) => [c.name, { context: c.name, ...(c.app && c.app.id > 0 && { integration_id: c.app.id }) }]),
     ...gh(['api', `repos/${name}/commits/${p.head.sha}/status`]).statuses.map((s) => [s.context, { context: s.context }]),
   ]));
   if (each.length === 0) return [];
@@ -120,7 +130,7 @@ async function run(argv, _env, { ask, cwd = process.cwd() }) {
   }
   if (verb !== 'show' && !ownTerminal()) return 3;
   try {
-    const seen = look(cwd);
+    const seen = understood(() => look(cwd));
     if (verb === 'remove') {
       if (seen.there.ours === null) {
         console.log('There is no rule here that himmelctl set. A rule of your own stays as it is.');
@@ -151,7 +161,7 @@ async function run(argv, _env, { ask, cwd = process.cwd() }) {
 async function offer({ ask, cwd = process.cwd() }) {
   if (!githubProject(cwd)) return;
   try {
-    const seen = look(cwd);
+    const seen = understood(() => look(cwd));
     if (!seen.there.offered) console.log(`himmelctl: ${WORDS.plan}`);
     if (!seen.possible || !require('./operator-gate.js').check({ requireTty: true }).ok) return;
     if (yes(await ask(WORDS.question(seen.repo.branch, seen.checks)))) set(seen);
@@ -165,8 +175,8 @@ async function offer({ ask, cwd = process.cwd() }) {
 function line(cwd = process.cwd()) {
   if (!githubProject(cwd)) return null;
   try {
-    const repo = repository(cwd);
-    const { required, ours } = rulesThere(repo);
+    const repo = understood(() => repository(cwd));
+    const { required, ours } = understood(() => rulesThere(repo));
     return { required, ours, page: settingsPage(repo.name) };
   } catch (e) {
     if (!(e instanceof GhError)) throw e;

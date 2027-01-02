@@ -19,14 +19,15 @@ cat > "$work/bin/gh" <<'S'
 #!/usr/bin/env bash
 at="$GITHUB_STANDIN"
 case "$*" in
-  "repo view"*) printf '{"nameWithOwner":"someone/thing","defaultBranchRef":{"name":"main"},"viewerPermission":"%s"}\n' "$(cat "$at/permission")" ;;
-  *"/rules/branches/main")
+  "repo view"*) [ ! -f "$at/empty" ] || { echo '{"nameWithOwner":"someone/thing","defaultBranchRef":null,"viewerPermission":"ADMIN"}'; exit 0; }
+    printf '{"nameWithOwner":"someone/thing","defaultBranchRef":{"name":"main"},"viewerPermission":"%s"}\n' "$(cat "$at/permission")" ;;
+  *"/rules/branches/main?"*)
     [ ! -f "$at/free" ] || { echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1; }
     jq -c '[.[].rules[]]' "$at/rulesets" ;;
   *"/branches/main") echo '{"protection":{"enabled":false,"required_status_checks":{"contexts":'"$(jq -c '[.[].rules[] | select(.type == "required_status_checks").parameters.required_status_checks[].context]' "$at/rulesets")"'}}}' ;;
   *"-X POST"*"/rulesets"*) jq -c --slurpfile old "$at/rulesets" '$old[0] + [. + {id: 7}]' > "$at/new" && mv "$at/new" "$at/rulesets"; echo '{}' ;;
   *"-X DELETE"*"/rulesets/7") jq -c 'map(select(.id != 7))' "$at/rulesets" > "$at/new" && mv "$at/new" "$at/rulesets" ;;
-  *"/rulesets") cat "$at/rulesets" ;;
+  *"/rulesets?includes_parents=false"*) cat "$at/rulesets" ;;
   *"/pulls?"*) cat "$at/pulls" ;;
   *"/check-runs"*) sha="${*#*commits/}"; cat "$at/runs-${sha%%/*}" ;;
   *"/status") echo '{"statuses":[]}' ;;
@@ -40,7 +41,7 @@ fresh() {
   rm -f "$work/github/"*
   echo ADMIN > "$work/github/permission"
   echo '[]' > "$work/github/rulesets"
-  echo '[{"merged_at":"x","head":{"sha":"a"}},{"merged_at":null,"head":{"sha":"closed"}},{"merged_at":"x","head":{"sha":"b"}}]' > "$work/github/pulls"
+  echo '[{"merged_at":"2026-12-02T00:00:00Z","head":{"sha":"a"}},{"merged_at":null,"head":{"sha":"closed"}},{"merged_at":"2026-12-01T00:00:00Z","head":{"sha":"b"}}]' > "$work/github/pulls"
   echo '{"check_runs":[{"name":"tests","app":{"id":15368}},{"name":"only sometimes","app":{"id":15368}}]}' > "$work/github/runs-a"
   echo '{"check_runs":[{"name":"tests","app":{"id":15368}}]}' > "$work/github/runs-b"
 }
@@ -80,6 +81,13 @@ says "and is not removed" "A rule of your own stays"
 fresh
 echo '[{"id":7,"name":"Himmel: checks before the main branch","rules":[]}]' > "$work/github/rulesets"
 rule; says "a rule of ours that was switched off at GitHub is named, not blamed on missing rights" "is there but not in force"
+
+fresh
+jq -c '[{"merged_at":"2020-01-01T00:00:00Z","head":{"sha":"old"}}] + [range(5) | {"merged_at":"2026-12-0\(. + 1)T00:00:00Z","head":{"sha":"a"}}]' <<< null > "$work/github/pulls"
+echo '{"check_runs":[{"name":"retired","app":null}]}' > "$work/github/runs-old"
+rule; says "an old change that somebody touched lately does not count" "pull requests: only sometimes, tests"
+fresh; : > "$work/github/empty"
+if rule; then bad "a repository without a branch"; else says "a repository without a branch gets a sentence, no crash" "has no branch yet"; fi
 
 mkdir -p "$work/home" "$work/cache" "$work/launchers" "$work/fixture/scripts"
 git init -q "$work/fixture" && printf '.env\n' > "$work/fixture/.gitignore"
