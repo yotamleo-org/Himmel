@@ -717,13 +717,14 @@ if cmp -s "$TMP/st/.env" "$TMP/st.orig"; then pass "R5 a dropped store leaves .e
 has "R5 the backup still holds the key" "UNREAD_SECRET=CANARY-unread-" "$(cat "$HOME"/.himmel/env-backups/env.* 2>/dev/null)"
 no_canary "R5 the failed run prints no value" "$out"
 
-mkdir -p "$TMP/tmpd"
 fixture_env
-apply_tty "" "TMPDIR=$TMP/tmpd "
-if [ "$rc" = 0 ] && [ -z "$(ls -A "$TMP/tmpd")" ]; then pass "R3b a good run leaves TMPDIR empty"; else fail "R3b a good run left TMPDIR holding: $(ls -A "$TMP/tmpd") (rc $rc)"; fi
+before=$(ls -A "$TMP")
+apply_tty "" "TMPDIR=$TMP "
+if [ "$rc" = 0 ] && [ "$(ls -A "$TMP")" = "$before" ]; then pass "R3b a good run leaves nothing in TMPDIR"; else fail "R3b a good run (rc $rc) changed TMPDIR from: $before to: $(ls -A "$TMP")"; fi
 fixture_env
-apply_tty "" "TMPDIR=$TMP/tmpd KSTUB_DROP_STORE=1 "
-if [ "$rc" != 0 ] && [ -z "$(ls -A "$TMP/tmpd")" ]; then pass "R3b a failed run leaves TMPDIR empty"; else fail "R3b a failed run left TMPDIR holding: $(ls -A "$TMP/tmpd") (rc $rc)"; fi
+before=$(ls -A "$TMP")
+apply_tty "" "TMPDIR=$TMP KSTUB_DROP_STORE=1 "
+if [ "$rc" != 0 ] && [ "$(ls -A "$TMP")" = "$before" ]; then pass "R3b a failed run leaves nothing in TMPDIR"; else fail "R3b a failed run (rc $rc) changed TMPDIR from: $before to: $(ls -A "$TMP")"; fi
 
 fixture_env
 printf 'JIRA_API_TOKEN=dummy-r1\n' >> "$TMP/st/.env"
