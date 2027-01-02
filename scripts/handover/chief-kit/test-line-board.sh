@@ -225,7 +225,7 @@ board() { OUT="$(PATH="$T/bin:$PATH" "$BASH" "$BOARD" --tsv "$@" 2>"$LOG.err")";
 field() { awk -F'\t' -v p="$1" -v f="$2" '$3 == p { print $f }' <<< "$OUT"; }
 as_at_set_up() {
     local m
-    for ((m = $2; m <= $2 + SECONDS / 60 + 1; m++)); do
+    for ((m = $2; m <= $2 + (SECONDS + 2) / 60; m++)); do
         case "$1" in *" $m min ago"*) printf '%s' "${1/ $m min ago/ $2 min ago}"; return ;; esac
     done
     printf '%s' "$1"
