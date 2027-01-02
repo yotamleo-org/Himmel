@@ -170,7 +170,7 @@ def publish(repo, report_file, rows, today, log, ticket, hand_on):
             top = next(n for n, line in enumerate(lines) if line.strip() and not line.startswith('#'))
             (tree / LIST).write_text('\n'.join(lines[:top] + ['\t'.join(r) for r in rows] + lines[top:]), encoding='utf-8')
             title = f'chore(security): [{ticket}] the night scan puts {len(rows)} harmless medium finding{"s" if len(rows) > 1 else ""} on the list'
-            run('git', '-C', tree, 'commit', '-q', '-m', f'{title}\n\nCo-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>', '--', LIST)
+            run('git', '-C', tree, 'commit', '-q', '-m', f'{title}\n\nCo-Authored-By: {model()} <noreply@anthropic.com>', '--', LIST)
             head = run('git', '-C', tree, 'rev-parse', 'HEAD').strip()
             wrong = faults(tree, base, report_file)
             if wrong:
