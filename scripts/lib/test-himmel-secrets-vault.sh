@@ -77,7 +77,7 @@ module.exports = {
   async createClient({ auth }) {
     enter(auth);
     return {
-      vaults: { list: async () => [{ id: 'v0', title: 'Private' }, { id: 'v1', title: 'Himmel' }] },
+      vaults: { list: async () => [{ id: 'v0', title: 'Private' }, { id: 'v1', title: 'himmel' }] },
       items: {
         list: async (v) => { own(v); return read().map(item); },
         getAll: async (v, ids) => { own(v); return { individualResponses: read().filter((i) => ids.includes(i.name)).map((i) => ({ content: item(i) })) }; },

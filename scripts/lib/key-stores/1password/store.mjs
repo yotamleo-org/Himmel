@@ -1,9 +1,11 @@
 import sdk from '@1password/sdk';
 
 export async function open(token, { vault }) {
-  const client = await sdk.createClient({ auth: token, integrationName: 'Himmel', integrationVersion: sdk.DEFAULT_INTEGRATION_VERSION });
-  const home = (await client.vaults.list()).find((v) => v.title === vault);
-  if (!home) throw new Error(`the service account sees no vault named ${vault}`);
+  const client = await sdk.createClient({ auth: token, integrationName: 'Himmel', integrationVersion: sdk.DEFAULT_INTEGRATION_VERSION })
+    .catch((e) => { throw /error sending request/.test(e?.message ?? e) ? new Error('it was not reached; check your network') : e; });
+  const vaults = await client.vaults.list();
+  const home = vaults.find((v) => v.title.trim().toLowerCase() === vault.toLowerCase());
+  if (!home) throw new Error(`the service account sees no vault named ${vault}, only: ${vaults.map((v) => v.title).join(', ') || 'none'}`);
   const secret = (item) => item.fields.find((f) => f.fieldType === sdk.ItemFieldType.Concealed);
   const find = async (name) => (await client.items.list(home.id)).find((i) => i.title === name);
   return {

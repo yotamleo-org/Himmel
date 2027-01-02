@@ -19,7 +19,7 @@ each secret whose value in the environment differs from the one in the keyring, 
 or `1password`. With a vault, the vault is the home and this computer's keyring holds
 a copy. Programs read only the copy, so nothing waits for a network or meets a request limit.
 
-1. In 1Password make a vault named `Himmel` and a service account that reaches only that vault,
+1. In 1Password make a vault named `Himmel` (small letters do as well) and a service account that reaches only that vault,
    with read and write.
 2. Choose it: `himmelctl config set keys.store 1password`.
 3. `himmel-secrets connect` installs the maker's own package for that vault, asks for the token of
@@ -27,7 +27,7 @@ a copy. Programs read only the copy, so nothing waits for a network or meets a r
    that only the vault has, and asks for a yes. Then the missing ones are copied, each way, and where
    the values differ the vault's is taken; the other one is kept for 7 days.
 
-This is new: it was checked with the maker's package, not yet with a real account.
+This was tried once from start to end with a real 1Password account (January 2027, on Linux).
 
 From then on `put`, `restore` and removing a key change the vault first and then the copy; when the
 vault refuses, nothing changes. `himmel-secrets sync` takes what was changed in the vault. A key
