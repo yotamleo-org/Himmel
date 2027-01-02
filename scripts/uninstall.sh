@@ -3001,6 +3001,7 @@ line_without() {
 strip_phi_roots() {
   local f units u unit last made=0 tmp mode
   f="$(m_path "$_ix_phi")"
+  [ -z "${CLAUDE_GLM_CONFIG_DIR:-}" ] || f="$CLAUDE_GLM_CONFIG_DIR/phi-roots"
   [ "$ONLY_PROJECT" -eq 0 ] && [ -f "$f" ] || return 0
   if [ "$LEDGER_OK" -ne 1 ]; then
     name_kept "$f — no install record; delete the folders you no longer want protected by hand"
