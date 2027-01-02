@@ -131,7 +131,7 @@ JQ_STUB_EOF
 chmod 755 "$FAKE_JQ"
 
 new_case() {
-  CASE_DIR="$(mktemp -d "$SUITE_TMP/case.XXXXXX")" || { echo "FAIL: mktemp CASE_DIR ($1)" >&2; exit 1; } # prim-ok: moved verbatim from test-uninstall-provenance.sh
+  CASE_DIR="$(mktemp -d "$SUITE_TMP/case.XXXXXX")" || { echo "FAIL: mktemp CASE_DIR ($1)" >&2; exit 1; }
   mkdir -p "$CASE_DIR/.claude" "$CASE_DIR/cwd" "$CASE_DIR/.himmel"
   export HOME="$CASE_DIR"
   export HIMMEL_PROVENANCE_DIR="$CASE_DIR/.himmel"

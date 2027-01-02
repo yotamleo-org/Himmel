@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
+import { codexAndAntigravity } from "../tool-servers";
 
 const dirs: string[] = [], servers: { stop: (force?: boolean) => void }[] = [];
 afterEach(() => {
@@ -224,4 +225,37 @@ test("no value from any of the files reaches the route's answer or the page", as
     for (const text of [answer, html]) expect(text).not.toMatch(/SECRET|127\.0\.0\.1/);
     for (const word of ["Tool servers", "Claude Code: own settings", "Codex: plugin", "answers", "no answer", "off, no fault", "not checked", "its program is not found"]) expect(html).toContain(word);
   } finally { s.stop(); }
+});
+
+test("codexAndAntigravity covers CODEX_HOME, broken plugin manifests, duplicate Antigravity entries and absent files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tool-servers-")); dirs.push(dir);
+  const home = join(dir, "home"), repo = join(dir, "repo"), codexHome = join(dir, "custom-codex");
+  const empty = codexAndAntigravity({ CODEX_HOME: codexHome }, home, repo);
+  expect(empty.entries).toEqual([]);
+  expect(empty.sources.map((s) => [s.id, s.state, s.found])).toEqual([
+    ["mcp-codex", "absent", null],
+    ["mcp-codex-project", "absent", null],
+    ["mcp-codex-plugins", "absent", null],
+    ["mcp-antigravity", "absent", null],
+  ]);
+
+  put(join(codexHome, "config.toml"), [
+    `[plugins."bad-id"]`, `enabled = true`,
+    `[plugins."missing@mk"]`, `enabled = true`,
+    `[plugins."ok@mk"]`, `enabled = true`,
+    `[plugins."broken@mk"]`, `enabled = true`,
+  ].join("\n"));
+  json(join(codexHome, "plugins", "cache", "mk", "ok", "1.0.0", ".mcp.json"), { mcpServers: { s1: { command: "x", enabled: false } } });
+  put(join(codexHome, "plugins", "cache", "mk", "broken", "1.0.0", ".mcp.json"), "{");
+  json(join(home, ".gemini", "config", "mcp_config.json"), { mcpServers: { dup: { command: "first" }, off1: { command: "x", enabled: false } } });
+  json(join(home, ".gemini", "antigravity", "mcp_config.json"), { mcpServers: { dup: { command: "second" } } });
+
+  const got = codexAndAntigravity({ CODEX_HOME: codexHome }, home, repo);
+  expect(got.entries).toEqual([
+    { name: "s1", agent: "Codex", from: "plugin", on: false, spec: { command: "x", enabled: false }, plugin: "ok" },
+    { name: "dup", agent: "Antigravity", from: "own settings", on: true, spec: { command: "first" } },
+    { name: "off1", agent: "Antigravity", from: "own settings", on: false, spec: { command: "x", enabled: false } },
+  ]);
+  expect(got.sources.find((s) => s.id === "mcp-codex-plugins")).toMatchObject({ state: "error", found: null });
+  expect(got.sources.find((s) => s.id === "mcp-antigravity")).toMatchObject({ state: "ok", found: { servers: 2 } });
 });

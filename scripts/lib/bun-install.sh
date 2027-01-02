@@ -31,7 +31,7 @@ install_pinned_bun() {
       pin_fetch "$base/$asset.zip" "$sha" "$tmp/bun.zip" &&
         python3 -I -m zipfile -e "$tmp/bun.zip" "$tmp/x" &&
         chmod 755 "$tmp/x/$asset/bun" &&
-        mv -f "$tmp/x/$asset/bun" "$dest"  # prim-ok: tmp sits beside dest, so this is a rename
+        mv -f "$tmp/x/$asset/bun" "$dest"
     ) || return 1
   fi
   "$dest" --version >/dev/null 2>&1 || return 1

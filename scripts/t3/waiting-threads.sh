@@ -102,7 +102,6 @@ if [ "$MODE" = retire ]; then
         echo "waiting-threads: refused: the thread's current run is not $RRUN, or it is not waiting on a reply" >&2
         exit 5
     fi
-    # prim-ok: a 5 s bounded flock on fd 9; the append is one short write.
     ( himmel_flock -w 5 9 || exit 2
       grep -qxF "$RID $RRUN" "$RETIRED_FILE" 2>/dev/null || printf '%s %s\n' "$RID" "$RRUN" >> "$RETIRED_FILE"
     ) 9>>"$RETIRED_FILE.lock" || die 2 "cannot write the retired file"

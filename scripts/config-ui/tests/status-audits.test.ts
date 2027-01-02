@@ -36,7 +36,7 @@ test("station audit results expire independently of the clock that wrote them", 
     set("found", 7, { kinds: { ...kinds, "missing work": { new: 0 }, unowned: { new: 0 } } });
     expect(auditNotes(dir, now * 1000, workers)[0].text).toContain("7 items need review, 0 new");
     set("unset", 0);
-    expect(auditNotes(dir, now * 1000, workers)[0]).toMatchObject({ tone: "info", text: "Dropped work — not set up" });
+    expect(auditNotes(dir, now * 1000, workers)).toEqual([]);
     set("incomplete", 0);
     expect(auditNotes(dir, now * 1000, workers)[0].text).toContain("incomplete");
   } finally { rmSync(dir, { recursive: true, force: true }); }
