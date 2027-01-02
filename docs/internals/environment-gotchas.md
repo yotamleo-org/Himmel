@@ -761,7 +761,7 @@ defect when it is a call-shape defect. Name the keys:
 
 ```bash
 . scripts/lib/load-dotenv.sh
-load_dotenv FIRECRAWL_API_KEY BITBUCKET_API_TOKEN
+load_dotenv FIRECRAWL_API_KEY JIRA_API_TOKEN
 ```
 
 **And some callers source nothing at all.** The cadence wrapper
@@ -770,7 +770,7 @@ load_dotenv FIRECRAWL_API_KEY BITBUCKET_API_TOKEN
 documented place — was invisible to it. That is why `fetch-health.py` reads
 `.env` itself, once, in `build_probe_registry()`: the single boundary where the
 process environment and the resolved repo root meet, so no probe can be left
-behind again (previously only `probe_bitbucket` called the loader, and
+behind again (previously only one probe called the loader, and
 `firecrawl` and the since-removed X cookie probe were red on every scheduled run).
 
 ## Two Bash-tool calls in one message race the persisted cwd
@@ -989,8 +989,7 @@ content.
 
 `scripts/worktree.sh` (and `_new-worktree.sh`) installs only the Jira
 CLI's deps into a new worktree. Every other node package a suite depends on
-(`scripts/bitbucket`,
-`marketplace/plugins/obsidian-triage/tools`, vitest under `scripts/jira`)
+(`marketplace/plugins/obsidian-triage/tools`, vitest under `scripts/jira`)
 starts empty, so its suites SKIP, or FAIL with a verdict that looks
 pre-existing. It happened three times in one shift (a structural fix is
 planned).
