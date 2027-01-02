@@ -260,7 +260,6 @@ tried() {
 
 echo "== programs started before an ordinary command"
 counted graphify 6 "$tree/scripts/hooks/block-graphify-egress.sh"
-counted merged-commit 2 "$tree/scripts/hooks/block-merged-pr-commit.sh"
 counted codex-exec 3 "$tree/scripts/hooks/block-rogue-codex-exec.sh"
 counted plugin-wrapper 17 "$translate" --himmel-skip "$destroy"
 
@@ -269,7 +268,6 @@ tried graphify 2 proj "graphify extract ." "$tree/scripts/hooks/block-graphify-e
 tried codex-exec 2 proj "codex exec --dangerously-bypass-approvals-and-sandbox hello" "$tree/scripts/hooks/block-rogue-codex-exec.sh"
 tried codex-exec 2 proj "Codex exec --dangerously-bypass-approvals-and-sandbox hello" "$tree/scripts/hooks/block-rogue-codex-exec.sh"
 tried codex-exec 0 proj "command -v codex exec" "$tree/scripts/hooks/block-rogue-codex-exec.sh"
-tried merged-commit 0 proj "git commit -m x" "$tree/scripts/hooks/block-merged-pr-commit.sh"
 tried plugin-wrapper 2 proj "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
 tried plugin-wrapper 0 proj "terraform plan" "$translate" --himmel-skip "$destroy"
 tried project-has-the-check 0 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"

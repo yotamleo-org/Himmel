@@ -25,6 +25,7 @@ USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload
     | lint-machine --worktree <wt> | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox) --no-boat (run stays off Boat)
+    --again (run --worktree starts a machine although the same command was green for the same files)
     --mac (run rents a Mac at InstaBox, at most 10 minutes unless a --timeout follows)
     --model-key (run only): InstaBox alone, and the machine gets the placeholder of the OpenRouter test key
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
@@ -546,6 +547,12 @@ reuse_one() {
     fi
     log "reused $id (1 start)"
 }
+awake_of() {
+    local rows
+    rows="$(listing "himmel-pool=$LABEL")" || return 1
+    jq -c --argjson ids "$1" '[.. | objects | select(.id | IN($ids[]))]
+        | group_by(.id) | map(select(length == 1) | .[0] | select(.state | IN("ready","idle","running")) | .id)' <<<"$rows"
+}
 matching_busy() {
     state_read | jq -e --arg c "$CONFIG" 'any(.sandboxes[]; .state == "warm" and .busy != null and .config == $c)' >/dev/null
 }
@@ -557,13 +564,17 @@ still_allowed() {
     return 0
 }
 lease() {
-    local out old_id old_slot reason rc passed
+    local out old_id old_slot reason rc passed ids awake=""
     CAPACITY="" SAW_NONE=""
     [ "${2:-[]}" != "[]" ] || PASSED=" "
+    if [ "$verb" != acquire ]; then
+        ids="$(idle_ids)" || die 2 "$MALFORMED"
+        [ "$(jq length <<<"$ids")" -lt 2 ] || awake="$(awake_of "$ids")" || log "cannot tell which idle sandboxes are awake"
+    fi
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)
             | select(.id | IN($ready[]) | not)]
-            | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
+            | sort_by([(.id | IN($awake[]) | not), (.worktree != $wt), -.last_used]) | first) as $pick
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
                 out: {action: "reuse", id: $pick.id, slot: $pick.slot, last_used: $pick.last_used, worktree: $pick.worktree}}
           elif $verb == "acquire" then {state: ., out: {action: "acquire"}}
@@ -573,7 +584,7 @@ lease() {
             | if $old == null then {state: ., out: {action: "full"}}
               else {state: (.sandboxes |= map(if .slot == $old.slot then .state = "reaping" | .busy = {pid: $pid, since: $now, until: ($now + 300)} else . end)),
                 out: {action: "evict", id: $old.id, slot: $old.slot, last_used: $old.last_used}} end end' \
-        --arg verb "$verb" --argjson ready "${2:-[]}" --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
+        --arg verb "$verb" --argjson ready "${2:-[]}" --argjson awake "${awake:-[]}" --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
         reuse)
             LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"
@@ -1040,10 +1051,46 @@ send_payload() {
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
 }
 prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$WT" "$LEASE_WT"; fi; }
+run_end() {
+    tail -n 1 "$1" | jq -Rr 'fromjson? | objects | select(.type == "exit" or (has("type") | not) and has("exitCode"))
+        | [if .timedOut == true then "timed-out" else .status // "exited" end, .exitCode // ""] | map(tostring) | join(" ")'
+}
+run_says() { jq -rj --arg k "$2" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$1" 2>/dev/null; }
 remote() {
-    local id="$1"
+    local id="$1" frames="$SCRATCH/frames.$BASHPID" pid="" end="" rc left until
     shift
-    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null
+    now
+    until=$((NOW + TIMEOUT + 60))
+    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --json --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null >"$frames"
+    rc=$?
+    pid="$(head -n 1 "$frames" | jq -Rr 'fromjson? | objects | select(.type == "attached") | .processId | numbers')"
+    while end="$(run_end "$frames")" && [ -z "$end" ] && [ -n "$pid" ]; do
+        now
+        left=$((until - NOW))
+        [ "$left" -gt 0 ] || break
+        log "the connection to $id broke (exit $rc); reading the same run again"
+        pause 5
+        CLI_LONG_SECS="$left" boat_cli exec "$id" --json --attach "$pid" </dev/null >"$frames.again"
+        rc=$?
+        [ "$(head -c 1 "$frames.again")" != "{" ] || mv "$frames.again" "$frames"
+    done
+    case "$end" in
+        '' | lost*)
+            log "the run on $id gave no result ($(cli_reason /dev/null "$(tail -n 1 "$frames")" "$rc")); the machine is not used again"
+            : >"$SCRATCH/dead.$id"
+            [ "$rc" = 124 ] || rc=125 ;;
+        timed-out*) rc=124 ;;
+        *) if [ "$rc" = 124 ]; then :; elif [[ "${end##* }" =~ ^[0-9]+$ ]]; then rc="${end##* }"; else rc=125; fi ;;
+    esac
+    if [ -n "$PAYLOAD" ]; then cat "$frames"; else
+        if grep -qE '"std(out|err)Truncated":true' "$frames"; then
+            : >"$SCRATCH/cut"
+            log "the output is not whole: Boat cut it"
+        fi
+        run_says "$frames" stdout
+        run_says "$frames" stderr >&2
+    fi
+    return "$rc"
 }
 
 reap_pass() {
@@ -1185,7 +1232,7 @@ idle_ids() {
 }
 
 cmd_acquire() {
-    local ids rows ready fresh=""
+    local ids awake ready fresh=""
     read_places
     boat_listed
     if [ "$PLACED" = 1 ]; then
@@ -1201,10 +1248,8 @@ cmd_acquire() {
         ids="$(idle_ids)" || die 2 "$MALFORMED"
         ready="$ids"
         if jq -e --arg fresh "$fresh" 'any(.[]; . != $fresh)' <<<"$ids" >/dev/null; then
-            rows="$(listing "himmel-pool=$LABEL")" || die 4 "cannot list the pool's sandboxes"
-            ready="$(jq -c --argjson ids "$ids" --arg fresh "$fresh" '[.. | objects | select(.id | IN($ids[]))]
-                | group_by(.id) | map(select(length == 1) | .[0] | select(.state | IN("ready","idle","running")) | .id) as $awake
-                | $ids | map(select(. == $fresh or IN($awake[])))' <<<"$rows")" || exit 4
+            awake="$(awake_of "$ids")" || die 4 "cannot list the pool's sandboxes"
+            ready="$(jq -c --argjson awake "$awake" --arg fresh "$fresh" 'map(select(. == $fresh or IN($awake[])))' <<<"$ids")" || exit 4
         fi
         [ "$(jq length <<<"$ready")" -lt "$COUNT" ] || break
         lease "" "$ready"
@@ -1662,8 +1707,36 @@ cmd_scan() {
         { scan_refused; exit 125; }
 }
 
+green_file() {
+    local changes tree HEAD_ID BASE
+    GREEN=""
+    [ -n "$WT" ] && [ -z "$MODEL_KEY" ] && nothing_hidden "$WT" && changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] &&
+        tree=$(git -C "$WT" rev-parse 'HEAD^{tree}') || return 1
+    commits "$WT"
+    GREEN="$POOL_ROOT/green/$(printf '%s\0' "$tree" "$BASE" "$TYPE/$ENVIRONMENT/$FROM/$MAC" "$@" | sha256sum | cut -c1-64)"
+    [[ "$GREEN" =~ /[0-9a-f]{64}$ ]]
+}
+answer_from_green() {
+    local first
+    [ ! -d "$POOL_ROOT/green" ] || find "$POOL_ROOT/green" -type f -mtime +6 -delete
+    [ "$AGAIN" = 0 ] && green_file "$@" && [ -f "$GREEN" ] && IFS= read -r first <"$GREEN" || return 1
+    log "already green: $first; no machine is started (--again runs it)"
+    tail -n +2 "$GREEN"
+}
+keep_green() {
+    local code="$1" was="$2" said="$3" place="$4" dir="$POOL_ROOT/green"
+    shift 4
+    [ -n "$was" ] && [ "$code" != 125 ] || return 0
+    rm -f "$was"
+    [ "$code" = 0 ] && [ ! -e "$SCRATCH/cut" ] && green_file "$@" && [ "$GREEN" = "$was" ] || return 0
+    now
+    (umask 077 && mkdir -p "$dir" &&
+        { printf 'commit %s on %s, %s, output sha256 %s\n' "$HEAD_ID" "$place" "$(jq -rn --argjson at "$NOW" '$at | todate')" "$(sha256sum <"$said" | cut -c1-64)" &&
+            cat "$said"; } >"$GREEN.$$" && mv "$GREEN.$$" "$GREEN") || log "cannot keep the green result in $dir"
+}
+
 cmd_run() {
-    local rc tries=0 offered=0 head="" machine="" dest="" url="" seen="" left=0
+    local green="" rc tries=0 offered=0 head="" machine="" dest="" url="" seen="" left=0
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
@@ -1680,6 +1753,8 @@ cmd_run() {
     setup
     WATCHABLE=1
     if [ -n "$PAYLOAD" ]; then stage_payload; else check_worktree; fi
+    if answer_from_green "$@"; then exit 0; fi
+    ! green_file "$@" || green="$GREEN"
     if [ "$PLACED" = 1 ] && [ "$PLACES" != instabox ] && ! boat_allows; then
         [[ "$PLACES" == *instabox* ]] || exit 125
         PLACES=instabox
@@ -1737,6 +1812,7 @@ cmd_run() {
         rc=125
         if instabox_copy "$dest" "$url" "$head" "$SEND_TREE"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
         log "provider=instabox machine=$machine commit=$head exit=$rc"
+        keep_green "$rc" "$green" "$SCRATCH/stdout" "InstaBox machine $machine" "$@"
         exit "$rc"
     fi
     head=""
@@ -1752,11 +1828,12 @@ cmd_run() {
         fi
         [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
     fi
-    remote "$LEASE_ID" "$@"
-    rc=$?
+    remote "$LEASE_ID" "$@" | tee "$SCRATCH/stdout"
+    rc=${PIPESTATUS[0]}
     [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
     [ "$rc" != 125 ] || SPOILED=1
+    keep_green "$rc" "$green" "$SCRATCH/stdout" "Boat machine $LEASE_ID" "$@"
     settle "$LEASE_ID" "$WT"
     exit "$rc"
 }
@@ -1782,7 +1859,7 @@ fanout_worker() {
                 remote "$id" $runner "$suite" >"$SCRATCH/out.$i" 2>&1
                 rc=$?
             fi
-            if [ "$rc" = 125 ]; then
+            if [ "$rc" = 125 ] || [ -e "$SCRATCH/dead.$id" ]; then
                 ready=0
                 : >"$SCRATCH/dead.$id"
             fi
@@ -1950,7 +2027,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=shared MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-BOAT_ONLY=0 NO_BOAT=0 MAC=0 MODEL_KEY=""
+BOAT_ONLY=0 NO_BOAT=0 MAC=0 MODEL_KEY="" AGAIN=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -1965,6 +2042,7 @@ while [ "$#" -gt 0 ]; do
         --no-watch) NOWATCH=1; shift; continue ;;
         --boat-only) BOAT_ONLY=1; shift; continue ;;
         --no-boat) NO_BOAT=1; shift; continue ;;
+        --again) AGAIN=1; shift; continue ;;
         --mac) MAC=1 NO_BOAT=1 TIMEOUT=600; shift; continue ;;
     esac
     [ "$#" -ge 2 ] || die 2 "$USAGE"

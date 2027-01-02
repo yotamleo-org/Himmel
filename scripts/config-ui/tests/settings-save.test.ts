@@ -120,16 +120,25 @@ test("a save stands in the history as a change from the page, and is put back in
 
 test("one Save holds changes for all projects and for one, and each place knows what the other says", async () => {
   const h = boot();
-  const all = { project: null, path: "commit.conventional", value: "off" }, one = { project: "game", path: "commit.conventional", value: "on" };
-  const name = (await h.ask()).j.current;
-  const r = await h.save({ project: "*", changes: [all, { ...one, project: name }, { project: name, path: "commit.tracker", value: "local" }] });
+  const name = (await h.ask()).j.current, all = { project: null, path: "commit.conventional", value: "off" };
+  const r = await h.save({ project: "*", changes: [all, { ...all, project: name, value: "on" }, { project: name, path: "commit.tracker", value: "local" }] });
   expect(r.j.results.map((x: any) => [x.project, x.path, x.ok])).toEqual([[null, "commit.conventional", true], [name, "commit.tracker", true], [name, "commit.conventional", true]]);
   expect(r.j).toMatchObject({ project: null, own: { [name]: expect.arrayContaining(["commit.tracker", "commit.conventional"]) } });
   expect(row(r.j, "commit.conventional").choice).toBe("off");
   expect(row(r.j, "commit.tracker").choice).toBeNull();
   expect(readFileSync(join(h.home, ".himmel", "himmel.conf"), "utf8")).toContain("CONVENTIONAL_COMMITS=0");
   expect(h.conf()).toContain("CONVENTIONAL_COMMITS=1");
-  const back = (await h.save({ project: name, changes: [{ ...one, project: name, value: null }] })).j;
+});
+
+test("a project goes back to what counts for all, and a value only one person has there counts as its own", async () => {
+  const h = boot();
+  for (const [at, file, value] of [[h.home, "himmel.conf", 0], [h.game, "project.conf", 1]] as const) {
+    mkdirSync(join(at, ".himmel"), { recursive: true });
+    writeFileSync(join(at, ".himmel", file), `CONVENTIONAL_COMMITS=${value}\n`);
+  }
+  const before = (await h.ask()).j, name = before.current;
+  expect(before.own[name]).toContain("commit.conventional");
+  const back = (await h.save({ project: name, changes: [{ project: name, path: "commit.conventional", value: null }] })).j;
   expect(row(back, "commit.conventional")).toMatchObject({ choice: "off", common: "off", perProject: true, layer: "himmel.conf" });
   expect(back.own[name]).not.toContain("commit.conventional");
   writeFileSync(join(h.game, ".himmel", "project.conf.local"), "CONVENTIONAL_COMMITS=1\n");

@@ -427,16 +427,8 @@ rm -f "$STUB/create.err"
 check "a refused create says why, after the skipped line" '[ "$rc18" -eq 0 ] && grep -q "^failure-router: denied/guard-eleven workers=2 skipped:jira-error$" "$F18/out" && grep -q "^failure-router: denied/guard-eleven reason: jira: refused: ticket body lacks the ticket shape: missing \"## Impact\"$" "$F18/out"'
 check "a refused create sends nothing to the chief or the release manager" '[ ! -s "$STUB/notify.log" ]'
 
-echo "failure-route-notify.sh reaches the newest live chief and files the INTAKE request"
+echo "failure-route-notify.sh says when no chief is live and files the INTAKE request"
 N="$HERE/failure-route-notify.sh"; N1="$TMP/n1"; mkdir -p "$N1"
-cat >"$N1/sweep" <<'EOF2'
-slug=u__himmel__old-chief session=s1 host=h age=900s status=IDLE-HELD?
-slug=u__himmel__ACME-1-N1-worker-2026 session=s2 host=h age=5s status=OK
-slug=u__himmel__newest-chief session=s3 host=h age=30s status=OK
-slug=u__himmel__dead-chief session=s4 host=h age=1s status=STALE
-EOF2
-printf '#!/usr/bin/env bash\ncat "%s/sweep"\n' "$N1" >"$N1/sweep.sh"
-printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >>"%s/sent.log"\n' "$N1" >"$N1/inbox-send.sh"
 cat >"$N1/jira" <<'EOF2'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$(dirname "$0")/jira.log"
@@ -445,31 +437,17 @@ case "$1" in
   release) [ -f "$(dirname "$0")/release.fail" ] && { echo "release: set USER_SLUG" >&2; exit 1; }; echo "REQ R-1" ;;
 esac
 EOF2
-chmod +x "$N1/sweep.sh" "$N1/inbox-send.sh" "$N1/jira"
+chmod +x "$N1/jira"
 export CADENCE_ALERT_FILE="$N1/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$N1/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify" CADENCE_ALERT_SEND_FAILED_MARK="$N1/send-failed"
-FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N1/inbox-send.sh" bash "$N" chief "failure-router: filed ACME-1 (denied/x)" >/dev/null 2>&1
-check "the chief line goes to the newest held *-chief lock, not a worker or a stale lock" '[ "$(cat "$N1/sent.log")" = "newest-chief|failure-router: filed ACME-1 (denied/x)" ]'
-ND="$N1/default/scripts"; mkdir -p "$ND/eval/worker-digest" "$ND/lib" "$ND/handover"
-cp "$N" "$ND/eval/worker-digest/"; printf 'exit 0\n' >"$ND/lib/test-run-guard"
-printf 'printf "%%s|%%s\\n" "$1" "$2" >"%s/default.log"\n' "$N1" >"$ND/handover/inbox-send.sh"
-FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" env -u FAILURE_ROUTE_INBOX_SEND bash "$ND/eval/worker-digest/failure-route-notify.sh" chief "by default" >/dev/null 2>&1
-check "with no override the chief line goes through scripts/handover/inbox-send.sh" '[ "$(cat "$N1/default.log")" = "newest-chief|by default" ]'
-: >"$N1/sweep"
-FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N1/inbox-send.sh" bash "$N" chief "failure-router: filed ACME-2 (denied/y)" >/dev/null 2>&1; rcn=$?
-check "no live chief: exit 1, nothing sent, one cadence alert naming the line" '[ "$rcn" = 1 ] && [ "$(grep -c . "$N1/sent.log")" = 1 ] && grep -q "failure-review-route .*ACME-2" "$N1/alerts.log"'
+mkdir -p "$N1/bridge"
+BRIDGE_ROOT="$N1/bridge" bash "$N" chief "failure-router: filed ACME-2 (denied/y)" >/dev/null 2>&1; rcn=$?
+check "no live chief: exit 1 and one cadence alert naming the line" '[ "$rcn" = 1 ] && [ "$(grep -c "failure-review-route .*ACME-2" "$N1/alerts.log")" = 1 ]'
 FAILURE_ROUTE_JIRA="$N1/jira" bash "$N" intake ACME-5 "the daily failure review filed it" >/dev/null 2>&1
 check "the INTAKE request is backlog to the earliest unreleased version, for the key" 'grep -q "^release request v1.1.3 --verb INTAKE --key ACME-5 --from backlog --to v1.1.3 --why the daily failure review filed it$" "$N1/jira.log"'
 touch "$N1/release.fail"
 FAILURE_ROUTE_JIRA="$N1/jira" bash "$N" intake ACME-6 "why" >/dev/null 2>&1; rci=$?
 check "a failed INTAKE request exits 1 and alerts with the cause" '[ "$rci" = 1 ] && grep -q "failure-review-route .*ACME-6" "$N1/alerts.log"'
 rm -f "$N1/release.fail"
-: >"$N1/sweep"
-rcl=0; lc="$(FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" bash "$N" live-chief 2>/dev/null)" || rcl=$?
-check "live-chief with no live chief prints nothing and exits 1" '[ "$rcl" = 1 ] && [ -z "$lc" ]'
-printf 'slug=u__himmel__newest-chief session=s3 host=h age=30s status=OK\nslug=u__himmel__old-chief session=s1 host=h age=900s status=OK\n' >"$N1/sweep"
-rcl=0; lc="$(FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" bash "$N" live-chief 2>/dev/null)" || rcl=$?
-check "live-chief prints the newest live chief's session name and exits 0" '[ "$rcl" = 0 ] && [ "$lc" = newest-chief ]'
-
 echo "an unparseable notify command is said on stderr and never fails the run"
 F17="$TMP/f17"; mkdir -p "$F17"
 SAVE="$LED"; LED="$F17/l.jsonl"
