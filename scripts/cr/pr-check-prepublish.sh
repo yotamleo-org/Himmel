@@ -311,6 +311,11 @@ end_machine() {
     wait "$machine_pid" 2> /dev/null
     machine_pid=""
 }
+copy_refused() {
+    local text
+    text=$(sed -n 's/^OFFBOX none: \(the himmel copy in use has changed or staged files: .*\)/\1/p' "$tmp/machine" | tail -n 1)
+    [ -n "$text" ] && broke tests "NOT RUN, and the upload waits for them: $text, and run this check again"
+}
 run_tests() {
     local rc=0 waited=0 name verdict code why=""
     : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { tests_at=github; broke tests "the tests of this change cannot be chosen"; return; }
@@ -332,6 +337,7 @@ run_tests() {
         elif [ "$waited" = 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
         if [ -n "$why" ]; then
             end_machine
+            if copy_refused; then return; fi
             no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
             return
         fi
@@ -342,6 +348,7 @@ run_tests() {
     machine_pid=""
     if [ "$rc" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
+        if copy_refused; then return; fi
         if [ "$tests_at" = github ] && grep -qE 'ask again after the push|[(]rule: guard[)]' "$tmp/machine" &&
             [ -z "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ]; then push_first=1; fi
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
