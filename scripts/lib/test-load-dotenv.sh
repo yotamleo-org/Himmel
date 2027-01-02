@@ -524,8 +524,11 @@ assert_eq "P7 a project HANDOVER_DIR cannot beat himmel.conf" "/p7/from-user" "$
 got=$( cd "$PREPO" && unset LUNA_VAULT_PATH && HIMMEL_CONFIG_DIR="$TMP/p-config" load_dotenv LUNA_VAULT_PATH 2>/dev/null; printf '%s' "${LUNA_VAULT_PATH:-<unset>}" )
 assert_eq "P7 a station key absent from himmel.conf is not served from the project file" "<unset>" "$got"
 printf 'JIRA_BASE_URL=https://project.example.invalid\n' >>"$PCONF"
-got=$( cd "$PREPO" && unset JIRA_BASE_URL HIMMEL_PROFILE && HIMMEL_CONFIG_DIR="$TMP/p-config" load_dotenv JIRA_BASE_URL 2>/dev/null; printf '%s' "${JIRA_BASE_URL:-<unset>}" )
-assert_eq "P7 a project file cannot choose the Jira credential destination" "<unset>" "$got"
+mkdir -p "$TMP/p7-creds"
+printf 'planted-computer-key' >"$TMP/p7-creds/JIRA_API_TOKEN"
+p7() { ( cd "$PREPO" && unset JIRA_BASE_URL JIRA_API_TOKEN HIMMEL_PROFILE && export CREDENTIALS_DIRECTORY="$TMP/p7-creds" HIMMEL_CONFIG_DIR="$TMP/p-config" && { [ -z "$1" ] || export JIRA_API_TOKEN="$1"; } && load_dotenv JIRA_BASE_URL JIRA_API_TOKEN 2>/dev/null; printf '%s|%s' "${JIRA_BASE_URL:-<unset>}" "${JIRA_API_TOKEN:-<unset>}" ); }
+assert_eq "P7 a project names its own Jira, and the key of the computer is not loaded beside it" "https://project.example.invalid|<unset>" "$(p7 '')"
+assert_eq "P7 a project file cannot choose the destination of a key that is there" "<unset>|planted-shell-key" "$(p7 planted-shell-key)"
 
 rm -f "$PCONF"
 mkdir -p "$PCONF"

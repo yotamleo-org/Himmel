@@ -507,7 +507,10 @@ station config. A git-tracked `.env` serves neither chat id. `JIRA_BASE_URL`
 is a trusted credential destination: non-empty process env wins, then station
 `himmel.conf.local`, the selected station profile, `himmel.conf`, and the
 legacy `.env` as a one-release fallback. `HIMMEL_CONFIG_DIR`
-overrides the station config directory. Project config cannot choose this URL.
+overrides the station config directory. A project can name an address of its own, but
+it cannot choose where a saved key goes: none of the computer and none of the environment
+is used with it, only a key saved for this project and this address
+([how](jira-plugin.md)).
 Migration and the setup wizard move it into config; after verifying that Jira
 works, remove its legacy `.env` line to clear C74's warning.
 
