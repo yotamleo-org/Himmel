@@ -193,7 +193,7 @@ locked=0
 doc_lock "$DOC" append-results && locked=1
 
 scanned_sum="$(cksum < "$DOC")"
-insert_after="$(results_end)" || insert_after=0  # swallow-ok: an unreadable scan appends at EOF, as before
+insert_after="$(results_end)" || insert_after=0
 case "$insert_after" in ''|*[!0-9]*) insert_after=0 ;; esac
 inserted=0
 if [ "$insert_after" -gt 0 ]; then

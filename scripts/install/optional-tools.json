@@ -17,7 +17,6 @@
       "commit-commands@claude-plugins-official",
       "cook@himmel",
       "design-dna@himmel",
-      "design-md@himmel",
       "diagram-design@himmel",
       "domain-modeling@himmel",
       "emilkowalski-skills@himmel",
@@ -29,7 +28,6 @@
       "gsap-skills@himmel",
       "hallmark@himmel",
       "handover@himmel",
-      "hermes-artifact-design@himmel",
       "himmel-guard@himmel",
       "himmel-ops@himmel",
       "hookify@claude-plugins-official",
@@ -45,7 +43,6 @@
       "platform-design-skills@himmel",
       "playground@claude-plugins-official",
       "plugin-dev@claude-plugins-official",
-      "popular-web-designs@himmel",
       "pr-review-toolkit@claude-plugins-official",
       "pstack@himmel",
       "qmd@himmel",
@@ -369,7 +366,10 @@
   ],
   "retiredCopies": [
     "mcp:himmel-bus",
+    "plugins:design-md@himmel",
     "plugins:graphify@himmel",
-    "plugins:himmel-bus@himmel"
+    "plugins:hermes-artifact-design@himmel",
+    "plugins:himmel-bus@himmel",
+    "plugins:popular-web-designs@himmel"
   ]
 }
