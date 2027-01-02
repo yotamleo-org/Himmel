@@ -95,7 +95,7 @@ step() {
     else row bad "$label: the user's Hermes or Obsidian files changed: $(diff <(printf '%s\n' "$before") <(files) | head -5 | tr '\n' ';')"; fi
     if grep -iE '^(hermes|obsidian) |^systemctl .*hermes' "$calls"; then row bad "$label: a Hermes or Obsidian command or unit was called"
     else row ok "$label: no Hermes or Obsidian command or unit was called"; fi
-    named="$(grep -i hermes "$out" | grep -vE "hermes-artifact-design${ALLOWED:+|$ALLOWED}")"
+    named="$(grep -i hermes "$out" | grep -vE "${ALLOWED:-^$}")"
     if [ ! -s "$out" ]; then row bad "$label: no output was captured"
     elif [ -n "$named" ]; then row bad "$label: the output names Hermes: $(printf '%s' "$named" | head -3 | cut -c1-200 | tr '\n' ';')"
     else row ok "$label: the output does not name Hermes"; fi

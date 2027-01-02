@@ -335,7 +335,7 @@ _cfp_claude_effort() {
         fi
         _cce_e="$(printf '%s' "$_cce_reg" | node -e '
           try { const r = (JSON.parse(require("fs").readFileSync(0, "utf8")).panel || []).find(x => x && x.slug === "claude" && !x.drop);
-            if (r && r.effort) process.stdout.write(String(r.effort)); } catch (e) {}' 2>/dev/null || true)"  # swallow-ok: unreadable row falls to the medium default
+            if (r && r.effort) process.stdout.write(String(r.effort)); } catch (e) {}' 2>/dev/null || true)"
         if [ -z "$_cce_e" ]; then
             _cce_local=""
             [ -n "${CRITICS_JSON:-}" ] || _cce_local="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && _ccfg_local_path "$SCRIPT_DIR" 2>/dev/null )" || _cce_local=""  # swallow-ok: no overlay path leaves the base floor
@@ -347,7 +347,7 @@ _cfp_claude_effort() {
                   const l = JSON.parse(fs.readFileSync(process.env.FLOOR_LOCAL, "utf8"));
                   if (l && Object.prototype.hasOwnProperty.call(l, "claude_floor")) f = l.claude_floor;
                 }
-                if (f && f.effort) process.stdout.write(String(f.effort)); } catch (e) {}' 2>/dev/null || true)"  # swallow-ok: an unreadable floor falls to the medium default
+                if (f && f.effort) process.stdout.write(String(f.effort)); } catch (e) {}' 2>/dev/null || true)"
         fi
     fi
     case "$_cce_e" in low|medium|high|xhigh|max) printf '%s' "$_cce_e" ;; *) printf 'medium' ;; esac
@@ -1022,7 +1022,7 @@ _cfp_gemini_budget() {
         const r = rows.find((x) => x && !x.drop && x.slug === process.env.GB_SLUG);
         const b = r && r.max_budget_usd;
         if (typeof b === "number" && Number.isFinite(b) && b > 0 && Math.round(b * 100) / 100 === b) process.stdout.write(b.toFixed(2));
-      } catch (e) {}' 2>/dev/null || true  # swallow-ok: an unreadable row leaves no budget, which refuses the call
+      } catch (e) {}' 2>/dev/null || true
 }
 
 _cfp_gemini_invoke() {

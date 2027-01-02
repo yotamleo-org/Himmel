@@ -594,6 +594,23 @@ check "the program gives the finding a mark" 16 "${#MARK}"
 printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\tonly known values pass\t%s\tapp.js: if (known(x))\n' "$FID" "$MARK" > "$TRI"
 run bound
 check "a bound row whose code is unchanged exits 0" 0 "$RC"
+MOVED="$W/moved.json"
+states() { python3 -I "$DIR/snyk-triage.py" "$1" "$TRI" | cut -f1,4 | tr '\t\n' ' ;'; }
+renumber() { jq --arg id "$1" '.code.runs[0].results[0].fingerprints.identity = $id' "$OUTDIR/2026-10-23.json" > "$MOVED"; }
+renumber new-1
+check "a finding with a new id and the same lines is settled by its old row" "new-1 settled;" "$(states "$MOVED")"
+jq '.code.runs[0].results += [.code.runs[0].results[0] | .fingerprints.identity = "new-2"]' "$MOVED" > "$W/twice.json"
+check "one row settles only one finding with a new id" "new-1 settled;new-2 open;" "$(states "$W/twice.json")"
+jq --arg id "$FID" '.code.runs[0].results += [.code.runs[0].results[0] | .fingerprints.identity = $id]' "$MOVED" > "$W/both.json"
+check "a row whose own id is still in the scan settles no other finding" "new-1 open;$FID settled;" "$(states "$W/both.json")"
+cp "$TRI" "$W/marked.tsv"
+awk -F'\t' -v OFS='\t' '{ $6 = ""; print }' "$W/marked.tsv" > "$TRI"
+check "a row without a mark never moves to a new id" "new-1 open;" "$(states "$MOVED")"
+cp "$W/marked.tsv" "$TRI"
+app 'if (known(x))' 'send(y)'
+run movedline
+renumber new-1
+check "a finding with a new id and a changed line is open" "new-1 open;" "$(states "$MOVED")"
 app 'if (known(x))' 'send(x)'
 run boundspaces
 check "a bound row whose line only moved sideways exits 0" 0 "$RC"
