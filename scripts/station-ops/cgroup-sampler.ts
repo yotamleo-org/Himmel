@@ -363,7 +363,6 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     desktop_top: desktopTop(p, desktop, desktop_cpu_us, prev?.boot_id === boot_id ? prev : undefined, p.now()),
     desktop_out: pushedOut(p, desktop),
     ...startsSince(p, prev, boot_id),
-    oom_kills: oomKills(p),
     heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,
@@ -371,26 +370,33 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
 }
 
-function oomKills(p: Probes): number | null {
-  const n = /^oom_kill (\d+)$/m.exec(p.readText("/proc/vmstat") ?? "")?.[1];
-  return n === undefined ? null : Number(n);
-}
-
 const KILL = /^(\d+\.\d+) \S+ kernel: oom-kill:.*,task_memcg=([^,]*),task=(.*),pid=\d+,uid=\d+$/;
 const AGENT_SCOPE = /\/app-t3code-agents\.slice\/[^/]+\/(t3code-([a-z]+)-[0-9a-z]+\.scope)$/;
+type Kills = { told: number; at: number; late?: boolean };
+type Killed = { unit: string; text: string };
 
-function killed(prev: Row | undefined, cur: Row, owners: Owners, log: (since: string) => string | null): { unit: string; text: string }[] {
-  const n = prev?.boot_id === cur.boot_id && typeof prev.oom_kills === "number" && typeof cur.oom_kills === "number" ? cur.oom_kills - prev.oom_kills : 0;
-  if (n <= 0) return [];
-  const found = (log(prev!.ts) ?? "").split("\n").map((l) => KILL.exec(l)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) * 1000 > Date.parse(prev!.ts));
-  if (!found.length) return [{ unit: "station", text: `The kernel killed ${n} ${n === 1 ? "program" : "programs"} to get memory in the last minute, and its log does not say which.` }];
-  return found.map(([, at, group, task]) => {
-    const when = `at ${new Date(Number(at) * 1000).toTimeString().slice(0, 8)} to get memory`;
-    const [, unit, agent] = AGENT_SCOPE.exec(group) ?? [];
-    if (!unit) return { unit: "station", text: `The kernel killed a program that belongs to no agent ${when}.` };
-    if (task !== agent) return { unit, text: `The kernel killed a command of the agent ${ownerOf(owners, unit)} ${when}. The agent itself runs on.` };
-    return { unit, text: `The kernel killed the agent ${ownerOf(owners, unit)} ${when}. Its turn and its background commands ended: wake it with a message to its thread.` };
-  });
+function killedLine([, at, group, task]: string[], owners: Owners): Killed {
+  const when = `at ${new Date(Number(at) * 1000).toTimeString().slice(0, 8)} to get memory`;
+  const [, unit, agent] = AGENT_SCOPE.exec(group) ?? [];
+  if (!unit) return { unit: "station", text: `The kernel killed a program that belongs to no agent ${when}.` };
+  if (task !== agent) return { unit, text: `The kernel killed a program of an agent ${when}: ${ownerOf(owners, unit)}. If its thread stands still, wake it with a message.` };
+  return { unit, text: `The kernel killed an agent ${when}: ${ownerOf(owners, unit)}. Its turn and its background commands ended: wake it with a message to its thread.` };
+}
+
+/** The kills since the last ones told, oldest first. A kill the log does not hold yet is looked for once more at the next sample. */
+function killed(p: Probes, prev: Row | undefined, cur: Row, owners: Owners, log: (since: string) => string | null): { kills: Kills | null; lines: Killed[] } {
+  const was = prev?.boot_id === cur.boot_id ? (prev.kills as Kills | null | undefined) : undefined;
+  const total = Number(/^oom_kill (\d+)$/m.exec(p.readText("/proc/vmstat") ?? "")?.[1] ?? NaN);
+  if (Number.isNaN(total)) return { kills: was ?? null, lines: [] };
+  if (!was) return { kills: { told: total, at: Date.parse(cur.ts) / 1000 }, lines: [] };
+  const n = total - was.told;
+  if (n <= 0) return { kills: { told: total, at: Math.max(was.at, Date.parse(prev!.ts) / 1000) }, lines: [] };
+  const found = (log(new Date(was.at * 1000).toISOString()) ?? "").split("\n").map((l) => KILL.exec(l)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) > was.at).slice(0, n);
+  const lines = found.map((m) => killedLine(m, owners)), missing = n - found.length, at = Number(found.at(-1)?.[1] ?? was.at);
+  if (!missing) return { kills: { told: total, at }, lines };
+  if (!was.late) return { kills: { told: was.told + found.length, at, late: true }, lines };
+  lines.push({ unit: "station", text: `The kernel killed ${missing} ${missing === 1 ? "program" : "programs"} to get memory in the last minutes, and its log does not say which.` });
+  return { kills: { told: total, at: Date.parse(cur.ts) / 1000 }, lines };
 }
 
 const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
@@ -714,8 +720,10 @@ function keptAsNews(env: Env, ts: string, text: string): boolean {
   }
 }
 
-function noteKills(o: Options, prev: Row | undefined, row: Row, owners: Owners): string[] {
-  return killed(prev, row, owners, o.kernelLog ?? readKernelLog).map(({ unit, text }) => {
+function noteKills(o: Options, p: Probes, prev: Row | undefined, row: Row, owners: Owners): string[] {
+  const { kills, lines } = killed(p, prev, row, owners, o.kernelLog ?? readKernelLog);
+  row.kills = kills;
+  return lines.map(({ unit, text }) => {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit, class: prev?.groups[unit]?.class ?? "unknown", cause: "memory-kill", threads: owners[unit]?.map((t) => t.id) ?? [], reason: text });
     return text;
   });
@@ -741,7 +749,7 @@ export function tick(o: Options): Row {
       lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
   }
-  lines.push(...noteKills(o, prev, row, { ...o.ownersBefore, ...owners }));
+  lines.push(...noteKills(o, p, prev, row, { ...o.ownersBefore, ...owners }));
   const fresh = [...loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length), ...manyStarts(history, row, owners)].filter((a) =>
     !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < (a.cause === "starts" ? STARTS_AGAIN_MS : DEDUP_MS)));
   for (const a of fresh) {

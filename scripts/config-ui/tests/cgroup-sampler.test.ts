@@ -1109,17 +1109,34 @@ linux("a program the kernel killed is told at once: which agent, when, and that 
 
   const at = clock(41_000), gone = "t3code-claude-ab12.scope";
   const old = line(-1000, `${slice}/${C}`, "claude");
-  const seen = minute(6, [old, line(41_000, `${slice}/${W}`, "claude"), line(41_000, `${slice}/${gone}`, "claude"), line(41_000, `${slice}/${W}`, "bun"), line(41_000, `${ROOT}/app.slice/call the chief.service`, "x")],
+  const seen = minute(7, [old, line(41_000, `${slice}/${W}`, "claude"), line(41_000, `${slice}/${gone}`, "claude"), line(41_000, `${slice}/${W}`, "bun"), line(41_000, `${slice}/t3code-acp-chief.scope`, "copilot"), line(41_000, `${ROOT}/app.slice/call the chief.service`, "x")],
     { ownersBefore: { [gone]: [{ id: "thread-g", title: "e21-parity: same everywhere" }] } });
   const woken = "Its turn and its background commands ended: wake it with a message to its thread.";
   expect(seen.map((e) => [e.unit, e.threads, e.reason])).toEqual([
-    [W, ["thread-w"], `The kernel killed the agent "e21-worktrees" (thread-w) at ${at} to get memory. ${woken}`],
-    [gone, ["thread-g"], `The kernel killed the agent "e21-parity" (thread-g) at ${at} to get memory. ${woken}`],
-    [W, ["thread-w"], `The kernel killed a command of the agent "e21-worktrees" (thread-w) at ${at} to get memory. The agent itself runs on.`],
+    [W, ["thread-w"], `The kernel killed an agent at ${at} to get memory: "e21-worktrees" (thread-w). ${woken}`],
+    [gone, ["thread-g"], `The kernel killed an agent at ${at} to get memory: "e21-parity" (thread-g). ${woken}`],
+    [W, ["thread-w"], `The kernel killed a program of an agent at ${at} to get memory: "e21-worktrees" (thread-w). If its thread stands still, wake it with a message.`],
+    ["t3code-acp-chief.scope", [], `The kernel killed a program of an agent at ${at} to get memory: an agent without a known thread (t3code-acp-chief.scope). If its thread stands still, wake it with a message.`],
     ["station", [], `The kernel killed a program that belongs to no agent at ${at} to get memory.`],
   ]);
   expect(b.told).toEqual([seen.map((e) => e.reason).join(" ")]);
-  expect(minute(7, null).at(-1).reason).toBe("The kernel killed 1 program to get memory in the last minute, and its log does not say which.");
+
+  const first = line(2_000, `${slice}/${W}`, "claude"), second = line(3_000, `${slice}/${C}`, "claude");
+  const threads = () => lines(b.h.events).filter((e) => e.cause === "memory-kill").slice(5).map((e) => e.threads[0]);
+  minute(8, [first, second]);
+  expect(threads()).toEqual(["thread-w"]);
+  minute(9, [first, second]);
+  expect(threads()).toEqual(["thread-w", "thread-c"]);
+
+  const late = line(2_000, `${slice}/${W}`, "claude");
+  minute(10, []);
+  expect(threads().length).toBe(2);
+  minute(10, [late]);
+  expect(threads()).toEqual(["thread-w", "thread-c", "thread-w"]);
+  minute(11, null);
+  expect(threads().length).toBe(3);
+  expect(minute(11, null).at(-1).reason).toBe("The kernel killed 1 program to get memory in the last minutes, and its log does not say which.");
+  expect(minute(11, null).length).toBe(9);
 });
 
 test("the look at new programs counts each once, by who owns it and what started it", async () => {
