@@ -8,6 +8,7 @@ _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=proc-tree.sh
 # shellcheck disable=SC1091
 . "$_SUITE_SEM_LIB_DIR/proc-tree.sh"
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 SUITE_SEM_SLOT=''
 SUITE_SEM_OLD_SLOT=''
