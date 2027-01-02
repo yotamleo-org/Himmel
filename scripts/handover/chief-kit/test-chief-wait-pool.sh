@@ -634,7 +634,7 @@ printf '# chief\n\n## Live state\n\n- priority: \n' > "$WORK/chief.md"
 export NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh"
 export TICKET_STATUS_STATE_DIR="$WORK/ts-none" HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger-none.jsonl"
 export CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh"
-hand="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" </dev/null 2>/dev/null)"
+hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rpreal)"
 looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/rpreal.out" 2>/dev/null; rc=$?
 check "(rp-real) the real dispatcher's pool wakes the waiter (rc 0)" "0" "$rc"
@@ -645,7 +645,7 @@ check "(rp-real) the wake block carries the drop summary once (a declared releas
 mk $KP-3 '["ps3-blocker"]' "second pool head" "Edit scripts/lib/gamma.sh only."
 printf '# worker\n' > "$WORK/${KP}-1-held-worker.md"
 printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-held-worker.md" > "$WORK/fleet-held.json"
-hand="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" </dev/null 2>/dev/null)"
+hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rplegs)"
 looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" > "$WORK/rplegs.out" 2>/dev/null; rc=$?
 check "(rp-workers) the hand run keeps the held worker's ticket out of the pool" "0" "$(printf '%s\n' "$hand" | grep -c "$KP-1	")"
@@ -665,7 +665,7 @@ printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-hel
 printf 'not json\n' > "$WPSIB"
 WP_LINE="# owner unknown: the chief on HIMMEL-nextleg-2026-11-17A-wp (manifest HIMMEL-nextleg-2026-11-17A-wp.fleet.json unreadable)"
 : > "$WPLOG"
-hand="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WPOWN" </dev/null 2>/dev/null)"
+hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WPOWN" </dev/null 2>/dev/null)"
 I="$(new_inbox wp1a)"
 CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp1a.out" 2>/dev/null; rc=$?
 : > "$WPD/wp1a.log"; cp "$WPLOG" "$WPD/wp1a.log"
@@ -679,7 +679,7 @@ check "9335 WP1.a: the pool in the wake block equals a hand run of pass 1's flag
 for wp_kind in missing unreadable; do
     if [ "$wp_kind" = missing ]; then wp_man="$WPD/no-such-wp.fleet.json"; else wp_man="$WPD/bad-wp.fleet.json"; printf 'not json\n' > "$wp_man"; fi
     wp_id=WP1.b; [ "$wp_kind" = missing ] || wp_id=WP1.c
-    wp_p1="$(bash "$HERE/next-dispatchable.sh" --no-classify --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$wp_man" </dev/null 2>/dev/null)"
+    wp_p1="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$wp_man" </dev/null 2>/dev/null)"
     wp_p2="$(bash "$HERE/next-dispatchable.sh" --top 7 --doc "$WORK/chief.md" --workers-from "$wp_man" </dev/null 2>/dev/null)"
     check "9335 $wp_id: pass 1 lists no ticket row for a $wp_kind manifest" "0" "$(wp_rows "$wp_p1")"
     check "9335 $wp_id: pass 2 lists no ticket row for a $wp_kind manifest" "0" "$(wp_rows "$wp_p2")"
